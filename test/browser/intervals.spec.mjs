@@ -86,15 +86,17 @@ test.describe(`min_interval and max_interval at build and on update() (${LABEL})
 
     // A per-handle limit the interval cannot hold with (#894): to_fixed holds 70,
     // max_interval 4 wants the from handle at 66, and from_max 60 stops it. The slider draws
-    // the pair that keeps the limit, and a slider built hidden, which is not drawn until it
-    // is shown, holds that same pair in its input. Mutation: the closing per-handle clamp
-    // removed from applyIntervals() -- built hidden on jQuery 3.3 or later the input holds
-    // "66;70" while a visible slider's holds "60;70" (below 3.3 a slider built hidden is
-    // drawn at init too, so the hidden row passes there either way).
+    // the pair that keeps the limit, and a slider built hidden holds that same pair in its
+    // input. Since #888/#897 calc()'s "base" pass clamps each handle to its own limits also
+    // without a width, so the input reads "60;70" whatever validate() left; the row also reads
+    // options.from, which only validate() sets (and update() and reset() start from).
+    // Mutation: the closing from_max clamp in applyIntervals() made `if (false) {` --
+    // options.from is 66, on both rows and every jQuery build.
     for (const hidden of [false, true]) {
         test(`#885 from_max 60 that max_interval 4 cannot hold with keeps the from handle on 60 (${hidden ? 'built hidden' : 'visible'})`, async ({ page }) => {
             await open(page, { type: 'double', min: 0, max: 100, from: 30, to: 70, from_max: 60, max_interval: 4, to_fixed: true }, hidden ? { hidden: '1' } : {});
             await expect(input(page)).toHaveValue('60;70');
+            expect(await page.evaluate(() => window.__irs.slider.options.from)).toBe(60);
         });
     }
 

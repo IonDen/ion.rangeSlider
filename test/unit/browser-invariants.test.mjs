@@ -1166,14 +1166,15 @@ test('matchKnownBug answers per invariant id and per config', () => {
     }
 });
 
-// One register entry speaks for the payload text of a slider built hidden with
-// prettify_enabled off (m018, m019, m065, m067, m068) on a jQuery build that measures a hidden
-// track as zero (3.3 and later, the env below): the handle fields come back undefined (#897).
+// A slider built hidden with prettify_enabled off (m018, m019, m065, m067, m068) whose onStart
+// payload came back without from_pretty and to_pretty: that was #897 on jQuery 3.3 and later,
+// fixed (the slider now hands over the same payload built hidden or visible). The callbacks rule
+// must still report both fields, and nothing on the register may claim them any more.
 // min_pretty and max_pretty are formatted correctly here (String(0)/String(100), #889 fixed),
-// so the rule reports no failure for either and the register has nothing to claim there.
-// Bug caught: a change to the failure wording here, or a register pattern that drifts from
-// it, which would hand a stage's failures to the wrong issue without anything going red.
-test('the missing from_pretty and to_pretty of a hidden-built double slider are answered by #897', () => {
+// so the rule reports no failure for either.
+// Bugs caught: the #897 register entry left in place (both would be answered by 897); and the
+// callbacks rule letting an undefined handle text through (a field would be missing below).
+test('the missing from_pretty and to_pretty of a hidden-built double slider are reported and claimed by nothing', () => {
     const cfg = { type: 'double', min: 0, max: 100, step: 1, prettify_enabled: false, __hidden_at_init: true };
     const hiddenInit = doubleState({
         events: [cb('onStart', {
@@ -1190,5 +1191,5 @@ test('the missing from_pretty and to_pretty of a hidden-built double slider are 
         const known = matchKnownBug(ctx, failure.id, failure.message);
         issues[field[0]] = known && known.issue;
     }
-    assert.deepEqual(issues, { from_pretty: 897, to_pretty: 897 });
+    assert.deepEqual(issues, { from_pretty: null, to_pretty: null });
 });

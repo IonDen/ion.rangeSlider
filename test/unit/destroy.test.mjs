@@ -144,9 +144,9 @@ test("destroy() leaves the page's own jQuery data on the input (#911)", (t) => {
 // Each moves the slider with update(), which writes the entry into the input, to an entry that
 // is neither the first nor the last, so a rebuild that finds nothing (and falls back to the
 // first entry, or clamps to the last) goes red. They read the index the rebuild opens on,
-// result.from (and result.to), not the input afterwards: jsdom has no layout, and a fresh
-// values-mode build sets from_value only in calc(), which needs a width, so here it writes no
-// entry into the input (the path #888 files for a slider built hidden). The setup lines read
+// result.from (and result.to), the index itself; the rebuild then writes the entry at that
+// index into the input (since #888/#897 also without a width, as here in jsdom), so the input
+// afterwards says nothing the index does not. The setup lines read
 // result.from as well, which the input-value mutations below leave alone, so each named
 // mutation reds the final assertions.
 

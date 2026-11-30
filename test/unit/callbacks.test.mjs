@@ -7,11 +7,12 @@ import { createSlider } from './helpers.mjs';
 // this.callOnInit(), before arming the idle render loop via
 // this.updateScene() -- gated by `!is_update` so update()/reset() never fire
 // it again). jsdom never gives coords.w_rs a non-zero value (see
-// helpers.mjs), so calc()/drawHandles() bail out early on every render run
-// here -- which means these assertions inherently also pin the "a slider
-// that is hidden/has no layout at construction time still gets onInit"
-// contract from the brief: there is no way for a jsdom-backed test to
-// observe a real render pass, only that the callback still fired.
+// helpers.mjs), so drawHandles() bails out early on every render run here
+// (calc()'s "base" pass still settles the pair and writes result without a
+// width since #888/#897) -- which means these assertions inherently also pin
+// the "a slider that is hidden/has no layout at construction time still gets
+// onInit" contract: there is no way for a jsdom-backed test to observe a real
+// render pass, only that the callback still fired.
 
 test('onInit fires exactly once at construction, with the configured from/to on the payload (#359)', (t) => {
   let calls = 0;

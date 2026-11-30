@@ -8,11 +8,13 @@ import { createSlider, plain } from './helpers.mjs';
 // own "20.0" string could never find it. values_raw (default false, so
 // every existing data-values/JS-values setup is byte-identical) keeps a
 // values entry exactly as given instead of converting a numeric-looking
-// string to a number. jsdom has no layout (see helpers.mjs): calc() bails
-// before it ever reaches the values-mode from_value/to_value assignment, so
+// string to a number. jsdom has no layout (see helpers.mjs). These rows were
+// written while calc() returned before the values-mode from_value/to_value
+// assignment without a width, leaving both fields null at build time, so
 // every from_value/to_value/input-value assertion below drives update() (or
 // reset()) first, the way values-mode-result.test.mjs's update() test does,
-// to run updateResult() without needing real geometry.
+// to run updateResult() without needing real geometry. Since #888/#897
+// calc()'s "base" pass fills both fields at build time without a width too.
 
 test('values_raw keeps a values entry exactly as given -- the numeric guard converts "20.0" to the number 20 without it (#505)', (t) => {
   const values = ['17.5', '12.2b', '20.0'];
