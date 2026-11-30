@@ -175,14 +175,13 @@ test.describe(`feature and bugfix coverage (${LABEL})`, () => {
   });
 
   test.describe('#831 to_max applied at init', () => {
-    // Characterization test, not an independent #831 regression pin: once
-    // real layout runs, drawHandles() -> calc()'s "base" case re-derives the
-    // handle position from result.to and re-clamps it through
-    // checkDiapason(..., to_min, to_max) unconditionally (js/ion.rangeSlider.js,
-    // calc()'s "base" case) -- so this immediate/visible-container path stays
-    // green even against the #831 identifier-swap mutation on its own; only
-    // the hidden-at-init sibling below (where that render pass never runs)
-    // independently pins that line. Kept anyway because it pins the
+    // Characterization test, not an independent #831 regression pin:
+    // calc()'s "base" pass re-derives the handle position from result.to and
+    // re-clamps it through checkDiapason(..., to_min, to_max) unconditionally
+    // (calcBaseReal() in js/ion.rangeSlider.js) -- so the input, data and
+    // onStart stay right even against the #831 identifier-swap mutation on
+    // its own; the sibling below pins that line through the options
+    // validate() leaves. Kept anyway because it pins the
     // documented public contract (input value, jQuery data cache, onStart
     // payload) for this scenario, which the code must keep honoring however
     // it gets there.
@@ -196,17 +195,17 @@ test.describe(`feature and bugfix coverage (${LABEL})`, () => {
       expect(ev[0]).toMatchObject({ type: 'onStart', to: 50 });
     });
 
-    // The test that actually pins #831: with the container hidden, drawHandles()
-    // returns before it ever reaches calc()'s "base" case (its `w_rs` guard),
-    // so the checkDiapason() safety net described above never runs and
-    // onStart's payload reflects validate()'s clamp alone. Mutation this
-    // catches: reverting that clamp in validate() from `o.to > o.to_max`
-    // back to `o.from > o.to_max` -- `to` (80) sits above to_max (50) but
-    // `from` (10) does not, so the pre-fix comparison never fires and
-    // onStart fires with to: 80 instead of 50. The container is then
-    // revealed and the render loop's resize detection (drawHandles(), on the
-    // idle 300ms timer) must redraw the handle at that same already-clamped
-    // value.
+    // The test that pins #831. Since #888/#897 calc()'s "base" pass runs
+    // without a width too, so the checkDiapason() safety net described above
+    // also clamps a slider built in a hidden container, and onStart, the
+    // input and the handle all show 50 whatever validate() did. What only
+    // validate() sets is the option itself, so this row reads options.to
+    // (the value update() and reset() start from). Mutation this catches:
+    // reverting that clamp in validate() from `o.to > o.to_max` back to
+    // `o.from > o.to_max` -- `to` (80) sits above to_max (50) but `from` (10)
+    // does not, so the pre-fix comparison never fires and options.to stays
+    // 80. The container is then revealed and the handle must be drawn at the
+    // clamped value.
     test('to_max clamps onStart even with the container hidden at init, and the handle settles there once revealed', async ({ page }) => {
       // Routed through open()'s extra-params argument (not a hand-built URL)
       // so this test still honors the IRS_SLIM/IRS_MIN env selection like
@@ -217,6 +216,7 @@ test.describe(`feature and bugfix coverage (${LABEL})`, () => {
 
       const ev = await events(page);
       expect(ev[0]).toMatchObject({ type: 'onStart', to: 50 });
+      expect(await page.evaluate(() => window.__irs.slider.options.to)).toBe(50);
 
       await page.evaluate(() => {
         document.getElementById('wrap').style.display = '';
@@ -412,14 +412,15 @@ test.describe(`feature and bugfix coverage (${LABEL})`, () => {
       expect(pretty.every((n) => [1, 5, 20, 100, 1000].includes(n))).toBe(true);
     });
 
-    // One-line bug: calc()'s double branch prettified result.from/to (the
-    // index). This is a separate site from the single-branch test above --
-    // double mode has its own from/to writes in calc() (js/ion.rangeSlider.js)
-    // -- and needs its own coverage: reverting only this site left 71/71 unit
-    // and the single-mode browser test above green, since the double-mode
-    // unit test only reaches update()/updateFrom()/updateTo() (jsdom has no
-    // width, so calc() bails before this branch ever runs there) and the
-    // single-mode browser test never creates a double-type slider.
+    // One-line bug: calc()'s double branch (calcResult() since #888/#897)
+    // prettified result.from/to (the index). This is a separate site from the
+    // single-branch test above -- double mode has its own from/to writes
+    // (js/ion.rangeSlider.js) -- and needs its own coverage: when it was
+    // written, reverting only this site left 71/71 unit and the single-mode
+    // browser test above green, since the double-mode unit test only reached
+    // update()/updateFrom()/updateTo() (jsdom had no width, and calc() then
+    // returned before this branch) and the single-mode browser test never
+    // creates a double-type slider.
     test('a real drag of each handle in double mode: from_pretty/to_pretty match their bubbles, and prettify only ever sees real entry values (#661)', async ({ page }) => {
       await page.addInitScript(() => { window.__pretty = []; });
       const configStr = "{ type: 'double', values: [1, 5, 20, 100, 1000], from: 1, to: 3, "

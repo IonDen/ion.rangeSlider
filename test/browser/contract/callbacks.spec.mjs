@@ -156,13 +156,14 @@ test.describe(`callbacks (${LABEL})`, () => {
     // (to, to_percent, to_value, to_min and to_max); calc()'s single branch did not write
     // to_pretty (or, in values mode, to_value), so the object changed shape during the
     // slider's life -- onStart, onChange and onFinish carried seventeen keys, and the first
-    // update() or reset() added to_pretty for good (#909). calc()'s single branch now writes
-    // both fields the same way updateTo() does, so the shape is the same from onStart on. The
+    // update() or reset() added to_pretty for good (#909). calc() now writes both fields for
+    // every type (calcResult(), their only writer since #888/#897), so the shape is the same
+    // from onStart on. The
     // readme does not settle whether a single slider should carry to fields at all (its
     // Callback data example is a double slider, and the settings table marks `to` as double
     // type only), so this row asks for the shape the object has always had after update().
-    // Mutation caught: calc()'s single branch -> the new to_pretty line removed, and onStart
-    // arrives with seventeen keys again (#909).
+    // Mutation caught: calcResult()'s single branch -> the to_pretty line removed, and
+    // onStart arrives with seventeen keys again (#909).
     test('the onStart payload of a single slider already carries the keys it has after update() (Callback data list)', async ({ page }) => {
         await open(page, "{ min: 0, max: 100, from: 20, "
             + "onStart: function (d) { window.__keys = Object.keys(d).sort(); } }");
@@ -189,9 +190,10 @@ test.describe(`callbacks (${LABEL})`, () => {
     // The same comment holds after update(): both fields stay null on the onUpdate payload
     // and on every callback after it. Until #883 update() turned them undefined for good,
     // and this row asserted that.
-    // Mutation caught: updateFrom() -> `if (this.options.values.length) {` becomes `if
-    // (this.options.values) {`, which reads from_value out of the empty values array a
-    // slider without values holds, and the onUpdate payload reports "undefined/null".
+    // Mutation caught: calcResult() -> the double type's `if (this.options.values.length) {`
+    // becomes `if (this.options.values) {` (updateFrom() before #888/#897), which reads
+    // from_value out of the empty values array a slider without values holds, and every
+    // payload, onStart and onUpdate included, reports "undefined/undefined".
     test('from_value and to_value stay null after update() on a slider without values (Callback data, #883)', async ({ page }) => {
         await open(page, { type: 'double', min: 0, max: 100, from: 20, to: 80, step: 1 });
         await page.evaluate(() => window.__irs.slider.update({ from: 30 }));
@@ -211,8 +213,9 @@ test.describe(`callbacks (${LABEL})`, () => {
     // The same comment for a slider that update() takes out of values mode: from then on it
     // is a slider without values, so onUpdate and every later callback carry null, not the
     // last entry. Before #883 was fixed they carried undefined.
-    // Mutation caught: updateFrom() -> the null branch (`} else { this.result.from_value =
-    // null; }`) deleted, and from_value keeps the entry "b": the onUpdate payload reports
+    // Mutation caught: calcResult() -> the double type's no-values
+    // `this.result.from_value = null;` deleted (the null branch, in updateFrom() before
+    // #888/#897), and from_value keeps the entry "b": the onUpdate payload reports
     // "string/null".
     test('from_value and to_value turn null when update() leaves values mode (Callback data, #883)', async ({ page }) => {
         await open(page, { type: 'double', values: ['a', 'b', 'c', 'd', 'e'], from: 1, to: 3 });

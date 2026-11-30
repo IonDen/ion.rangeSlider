@@ -11,8 +11,10 @@ import { createSlider } from './helpers.mjs';
 // both cases the handle fell back to the first entry.
 //
 // jsdom has no layout (see helpers.mjs): the start is read from result.from/to, which
-// the constructor fills from the validated options, and from_value/to_value only after
-// update({}), which runs updateResult() without moving anything.
+// the constructor fills from the validated options. from_value/to_value are read after
+// update({}), which runs updateResult() without moving anything; that was the only way to
+// get them in jsdom until #888, and since #888/#897 calc()'s "base" pass fills them at build
+// without a width as well.
 
 /** The pair the slider starts on, plus the entries it names. */
 function started(slider) {

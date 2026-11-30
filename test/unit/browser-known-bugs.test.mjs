@@ -31,9 +31,9 @@ const SIGHTED = { jquery: '1.8.3', hiddenTrackMeasuresZero: false };
 /**
  * A matrix context in the shape matrix.spec.mjs builds, minus the outcome state.
  *
- * `env` defaults to BLIND, the environment of the jQuery 3.7.1 matrix cell every
- * hidden-container entry of the register was first written against. A test that needs a
- * context with no env at all passes `env: undefined`.
+ * `env` defaults to BLIND, the environment of the jQuery 3.7.1 matrix cell. No entry reads it
+ * since #888/#897; the hidden-container rows pass both environments to show the answer is the
+ * same on each. A test that needs a context with no env at all passes `env: undefined`.
  */
 const ctxOf = (cfg, stage, over = {}) => ({
     cfg,
@@ -97,7 +97,7 @@ const allHits = (cfg, over) => {
 // Bug caught: an entry filed without its issue number or its one-line title, which would
 // annotate a matrix cell with nothing a reader could look up.
 test('every register entry carries an issue number, a title, a predicate and a message pattern', () => {
-    assert.equal(KNOWN_BUGS.length, 5);
+    assert.equal(KNOWN_BUGS.length, 3);   // #888 and #897 retired (fixed)
     const issues = KNOWN_BUGS.map((bug) => bug.issue);
     assert.deepEqual(issues, [...new Set(issues)], 'an issue must have one entry');
     for (const bug of KNOWN_BUGS) {
@@ -272,49 +272,46 @@ test('#882 judges the second build after destroy() by the pair it is handed', ()
     assert.equal(hit(viaValue, 'S9', 'limits', { prev: prevOf(6) }), null);
 });
 
-// ------------------------------------------- #897 the init payload of a hidden slider
+// ------------------------------------- a slider built hidden: #888 and #897 retired
 
-// readme "Callback data": from_pretty is "FROM formatted" and to_pretty the same for the to
-// value. A slider built inside a display:none container on a jQuery build that measures a
-// hidden track as zero (these contexts' default env) hands both back undefined in its onStart
-// and onInit payloads, while min_pretty and max_pretty are filled in correctly.
-test('#897 matches the missing payload text of a slider built hidden, not of a visible one', () => {
-    // m002's configuration (values=off, scale=neg, container=hidden), with the two fields the
-    // bug drops. prettify_separator is empty there, so the text is the bare number.
-    const m002 = {
-        type: 'double', min: -50, max: 50, step: 5, from: -20, to: 20,
-        from_min: -25, from_max: 10, to_min: -10, to_max: 40, min_interval: 10,
-        to_fixed: true, grid: true, grid_num: 4, prettify_separator: '', force_edges: true,
-        skin: 'sharp', __hidden_at_init: true
-    };
-    const missingFrom = prettyFailure('onStart', 'from_pretty', '-20', 'undefined');
-    const missingTo = prettyFailure('onInit', 'to_pretty', '20', 'undefined');
-    assert.equal(answers(m002, 'S0', 'callbacks', missingFrom), 897);
-    assert.equal(answers(m002, 'S0', 'callbacks', missingTo), 897);
+// Since #888/#897 a slider built inside a display:none container reports at init what the same
+// slider built visible reports, on every jQuery build: the value work no longer waits for a
+// width, and the combination tests compare the two whole payloads and the input directly. So
+// nothing in the register depends on the container any more: the entries for #888 (an empty
+// input, from_value null) and #897 (no from_pretty or to_pretty in onStart and onInit) are
+// retired, and so are the S0 exemptions that kept #882 and #894 off a slider built hidden on
+// jQuery 3.3 and later. A hidden cell is judged exactly as its visible twin.
+//
+// The two environments are kept to show that the answer is the same on both sides of the
+// jQuery 3.3 split (BLIND measures a hidden track as zero, SIGHTED as 100 px).
+const BOTH_SIDES = [['3.3 and later', BLIND], ['before 3.3', SIGHTED]];
 
-    // The same slider in a visible container reports the text, so there is nothing to excuse.
-    const visible = { ...m002, __hidden_at_init: undefined };
-    assert.equal(answers(visible, 'S0', 'callbacks', missingFrom), null);
-
-    // Only the two handle fields. min_pretty and max_pretty are filled in at init whatever the
-    // container does, so a missing one there is a finding of its own and must stay real.
-    assert.equal(answers(m002, 'S0', 'callbacks', prettyFailure('onStart', 'min_pretty', '-50', 'undefined')), null);
-    assert.equal(answers(m002, 'S0', 'callbacks', prettyFailure('onStart', 'max_pretty', '50', 'undefined')), null);
-
-    // Init alone: one idle tick after the reveal every payload carries its text again.
-    const afterReveal = { prev: prevOf(-20, 20), expectations: { changed: true, handle: 'from' } };
-    assert.equal(answers(m002, 'S1', 'callbacks', prettyFailure('onChange', 'from_pretty', '-30', 'undefined', 'S1'), afterReveal), null);
-
-    // And only the payload text: everything else the callbacks rule says stays armed.
-    assert.equal(answers(m002, 'S0', 'callbacks', 'callbacks: onStart fires once (expected 1, got 2) after S0'), null);
+// Bugs caught: the #888 or the #897 entry left in the register; and any predicate keyed on
+// __hidden_at_init (with or without env), which claims these failures of a hidden slider.
+test('nothing claims the input, bounds or payload of a slider built hidden at S0 (#888, #897 retired)', () => {
+    const values = { values: [10, 20, 30, 40, 50], from: 1, __hidden_at_init: true };
+    const numeric = { type: 'double', min: 0, max: 100, step: 1, from: 30, to: 70, __hidden_at_init: true };
+    for (const [side, env] of BOTH_SIDES) {
+        for (const cfg of [values, numeric]) {
+            assert.equal(hit(cfg, 'S0', 'input', { env }), null, `input, ${side}`);
+            assert.equal(hit(cfg, 'S0', 'bounds', { env }), null, `bounds, ${side}`);
+            assert.equal(hit(cfg, 'S0', 'callbacks', { env }), null, `callbacks, ${side}`);
+        }
+        const fixedHandle = { ...values, from_fixed: true };
+        assert.equal(hit(fixedHandle, 'S1', 'fixed', { env }), null, `the reveal, ${side}`);
+        assert.equal(hit(fixedHandle, 'S1', 'callbacks', { env }), null, `the reveal, ${side}`);
+        assert.equal(hit({ ...values, block: true }, 'S1', 'inert', { env }), null, `the reveal, ${side}`);
+    }
 });
 
-// m018, m019, m065, m067 and m068 are built hidden AND with prettify_enabled off. Their init
-// payloads carry #897 (the two handle fields come back undefined); min_pretty and max_pretty
-// are correctly formatted strings regardless of prettify_enabled (#889, fixed), so nothing
-// claims those two fields any more.
-test("the init payload of m018 is answered by #897 for its missing handle text", () => {
-    // m018's configuration (formatting=no-prettify, container=hidden, route=data).
+// m018's configuration (formatting=no-prettify, container=hidden, route=data). Its payload
+// carries its formatted text now; if it ever went missing again, that is a finding, not an
+// annotation. Its broken interval at S0 is still #894's, on both sides of the split: to_fixed
+// holds 70 and from_max 60 keeps the from handle 10 away, past the max_interval of 4, which
+// validate() cannot settle.
+// Bugs caught: the #897 entry left in the register (the text failures would be annotated);
+// and #894 keyed off a slider built hidden (its interval failure would stay real).
+test('m018 built hidden: missing payload text stays real, its broken interval is still #894', () => {
     const m018 = {
         type: 'double', min: 0, max: 100, step: 1, from: 30, to: 70,
         from_min: 25, from_max: 60, min_interval: 4, max_interval: 4,
@@ -323,127 +320,30 @@ test("the init payload of m018 is answered by #897 for its missing handle text",
         hide_from_to: true, keyboard: false, skin: 'square', __hidden_at_init: true
     };
     const missingFrom = prettyFailure('onStart', 'from_pretty', '30', 'undefined');
-    const missingTo = prettyFailure('onStart', 'to_pretty', '70', 'undefined');
-    assert.equal(answers(m018, 'S0', 'callbacks', missingFrom), 897);
-    assert.equal(answers(m018, 'S0', 'callbacks', missingTo), 897);
-    // min_pretty/max_pretty are formatted correctly even with prettify off (#889, fixed), so
-    // a numeric-looking failure message for either one no longer matches any entry.
-    assert.equal(answers(m018, 'S0', 'callbacks', prettyFailure('onStart', 'min_pretty', '0', '0')), null);
-    assert.equal(answers(m018, 'S0', 'callbacks', prettyFailure('onStart', 'max_pretty', '100', '100')), null);
-
-    // Judged together, as the matrix judges them: to_fixed holds 70 and from_max 60 keeps the
-    // from handle 10 away, past the max_interval of 4, which validate() cannot settle (#894),
-    // and nothing of the stage is left real.
-    const interval = {
-        id: 'intervals',
-        message: 'intervals: the handles opened past max_interval (expected "<= 4", got 10) after S0'
-    };
-    const failures = [missingFrom, missingTo].map((message) => ({ id: 'callbacks', message })).concat(interval);
-    const { real, annotations } = judgeStage(failures, ctxOf(m018, 'S0'), []);
-    assert.deepEqual(real, []);
-    assert.deepEqual(annotations.map((a) => a.issue).sort(), [894, 897, 897]);
-
-    // The same slider in a visible container: nothing is missing, so #897 has nothing to
-    // claim there either (builtBlind).
-    const shown = { ...m018, __hidden_at_init: undefined };
-    assert.equal(answers(shown, 'S0', 'callbacks', missingFrom), null);
-});
-
-// -------------------------------------------------- #888 hidden container in values mode
-
-// A values-mode slider built inside a display:none container on a jQuery build that measures
-// a hidden track as zero (these contexts' default env) writes nothing to its input and reports
-// from_value null, so a form posted before it is ever shown submits an empty field.
-// __hidden_at_init is set by matrix.spec.mjs for the entries the fixture hides.
-test('#888 matches a values-mode slider built hidden, not a numeric one', () => {
-    const hidden = { values: [10, 20, 30, 40, 50], from: 1, __hidden_at_init: true };
-    assert.equal(hit(hidden, 'S0', 'input'), 888);
-    assert.equal(hit(hidden, 'S0', 'bounds'), 888);
-    // The callbacks rule at S0 is shared with #897, which speaks for the payload TEXT the
-    // same hidden container drops; this entry answers for the value behind it, so the two
-    // are separated by the message.
-    assert.equal(answers(hidden, 'S0', 'callbacks', 'callbacks: onStart payload: from_value must be the entry at the index (expected 20, got null) after S0'), 888);
-    assert.equal(answers(hidden, 'S0', 'callbacks', prettyFailure('onStart', 'from_pretty', '20', 'undefined')), 897);
-    assert.equal(hit(hidden, 'S1', 'input'), null, 'the input fills in once the container is revealed');
-
-    const hiddenNumeric = { min: 0, max: 100, from: 30, step: 1, __hidden_at_init: true };
-    assert.equal(hit(hiddenNumeric, 'S0', 'input'), null);
-
-    const shownValues = { values: [10, 20, 30, 40, 50], from: 1 };
-    assert.equal(hit(shownValues, 'S0', 'input'), null);
-
-    // The values the reveal fills in read as a change that never happened, and which rule
-    // sees it depends on the slider: only a fixed handle "moves", only an inert slider
-    // has a value it should not change, and only a live one owes an onChange.
-    const fixedHandle = { ...hidden, from_fixed: true };
-    assert.equal(hit(fixedHandle, 'S1', 'fixed'), 888);
-    assert.equal(hit(fixedHandle, 'S1', 'callbacks'), 888);
-    assert.equal(hit(fixedHandle, 'S1', 'inert'), null, 'this slider is not inert, so that rule has nothing to say');
-
-    const blocked = { ...hidden, block: true };
-    assert.equal(hit(blocked, 'S1', 'inert'), 888);
-    assert.equal(hit(blocked, 'S1', 'fixed'), null, 'no handle is fixed here');
-    assert.equal(hit(blocked, 'S1', 'callbacks'), null, 'a blocked slider fires nothing for the reveal to be missing from');
-
-    assert.equal(hit(fixedHandle, 'S2', 'fixed'), null, 'one stage carries the reveal, not the whole run');
-});
-
-// ------------------------------- a slider built hidden, on each side of jQuery 3.3
-
-// Inside a display:none container the slider's `width: 100%` stays unresolved, and the browser
-// reports its computed width as "100%". jQuery before 3.3 parses that as 100 px and the slider
-// renders at init as a visible one does. jQuery 3.3 and later refuse a width that is not in
-// pixels and report 0, because an element inside a display:none container has no rendered box
-// (3.3 reads offsetWidth; 3.4 and later skip it for a hidden element and return 0 directly),
-// and the slider has no track to place anything on. #888 and #897 happen on the second kind
-// of build only, and the weekly jQuery matrix went red on every build before 3.3 because the
-// register claimed them there too. ctx.env carries which kind of build the run is on.
-
-// Bug caught: builtBlind() ignoring env (keying on __hidden_at_init alone), which claims the
-// S0 callbacks cell of every slider built hidden on jQuery 1.8.3 and reds it as "no longer
-// reproduces" -- the weekly matrix failure itself.
-test('#897 matches a hidden S0 callbacks failure only on a build that measures a hidden track as zero', () => {
-    const hidden = { type: 'double', min: 0, max: 100, step: 1, from: 30, to: 70, __hidden_at_init: true };
-    const missing = prettyFailure('onStart', 'from_pretty', '30', 'undefined');
-    assert.equal(answers(hidden, 'S0', 'callbacks', missing, { env: BLIND }), 897);
-
-    assert.equal(hit(hidden, 'S0', 'callbacks', { env: SIGHTED }), null);
-    // Judged as the matrix judges it: the slider reports its payload text, the stage has no
-    // failure, and the register has nothing to say about it.
-    assert.deepEqual(judgeStage([], ctxOf(hidden, 'S0', { env: SIGHTED }), ['labels']), { real: [], annotations: [] });
-});
-
-// Bug caught: #888 keying on __hidden_at_init alone, which claims the S0 input, bounds and
-// callbacks cells (and the S1 reveal) of a values-mode slider built hidden on a build where
-// that slider fills its input at init.
-test('#888 matches a hidden values-mode S0 input failure only on a build that measures a hidden track as zero', () => {
-    const hidden = { values: [10, 20, 30, 40, 50], from: 1, __hidden_at_init: true };
-    const empty = 'input: the input\'s from must be one of the values entries (expected ["10","20","30","40","50"], got "") after S0';
-    assert.equal(answers(hidden, 'S0', 'input', empty, { env: BLIND }), 888);
-
-    assert.equal(hit(hidden, 'S0', 'input', { env: SIGHTED }), null);
-    assert.equal(hit(hidden, 'S0', 'bounds', { env: SIGHTED }), null);
-    // No empty input at init means no phantom change for the reveal to show at S1.
-    assert.equal(hit({ ...hidden, from_fixed: true }, 'S1', 'fixed', { env: SIGHTED }), null);
+    const interval = 'intervals: the handles opened past max_interval (expected "<= 4", got 10) after S0';
+    for (const [side, env] of BOTH_SIDES) {
+        const failures = [{ id: 'callbacks', message: missingFrom }, { id: 'intervals', message: interval }];
+        const { real, annotations } = judgeStage(failures, ctxOf(m018, 'S0', { env }), []);
+        assert.deepEqual(real.map((f) => f.id), ['callbacks'], side);
+        assert.deepEqual(annotations.map((a) => a.issue), [894], side);
+    }
 });
 
 // m025's configuration: a locked interval of 4 entries with the pair built on entries 1 and 3.
 // from_fixed holds entry 1 and the to handle cannot reach entry 5, so validate() leaves the
-// pair as it is (#894). On a build that renders the slider at init, that pair is there at S0
-// and breaks the interval exactly as it does for a visible slider.
-// Bug caught: valuesUnreadableAtInit() keying on __hidden_at_init alone, which keeps #894 away
-// from the S0 intervals failure m025 reports on jQuery 1.8.3 and leaves it red as a finding.
-test('#894 matches the S0 interval of an m025-like hidden slider only on a build that measures a hidden track as non-zero', () => {
+// pair as it is (#894), and the slider reports that broken pair at S0 whether it was built
+// visible or hidden, on either side of the jQuery 3.3 split.
+// Bug caught: an S0 exemption for hidden sliders in #894 (the valuesUnreadableAtInit() guard
+// it had while #888 was open), which leaves m025's S0 intervals failure red as a finding.
+test('#894 matches the S0 interval of an m025-like hidden slider on both sides of the jQuery 3.3 split', () => {
     const m025 = {
         type: 'double', values: ['10', '20', '30', '40', '50'], values_raw: true, from: 1, to: 3,
         min_interval: 4, max_interval: 4, from_fixed: true, drag_interval: true, __hidden_at_init: true
     };
     const closed = 'intervals: the handles closed past min_interval (expected ">= 4", got 2) after S0';
-    assert.equal(answers(m025, 'S0', 'intervals', closed, { env: SIGHTED }), 894);
-
-    // Where the hidden track measures zero the slider reports no pair at init, the intervals
-    // rule has nothing to judge, and #894 must not claim the cell.
-    assert.equal(hit(m025, 'S0', 'intervals', { env: BLIND }), null);
+    for (const [side, env] of BOTH_SIDES) {
+        assert.equal(answers(m025, 'S0', 'intervals', closed, { env }), 894, side);
+    }
 });
 
 /**
@@ -458,28 +358,55 @@ const M024 = {
     __value_attr: '20;40', __hidden_at_init: true
 };
 
-// On a build that renders a slider built hidden at init, m024's from handle is clamped onto
-// its from_min at S0 and rounded onto the scale point below it, as it is for the same slider
-// built visible: that is #882. Where the hidden track measures zero the slider reports no pair
-// at init, and the limits rule has nothing to judge.
-// Bug caught: #882 keying on __hidden_at_init where it calls valuesUnreadableAtInit(), which
-// keeps it away from m024's S0 limits failure on jQuery 1.8.3 and leaves the cell red.
-test('#882 matches the S0 limits of m024 built hidden only on a build that measures a hidden track as non-zero', () => {
-    assert.equal(hit(M024, 'S0', 'limits', { env: SIGHTED }), 882);
-    assert.equal(hit(M024, 'S0', 'limits', { env: BLIND }), null);
+// m024's from handle is clamped onto its from_min of 2.4 at S0 and rounded onto the entry below
+// it, as it is for the same slider built visible: that is #882. A slider built hidden on jQuery
+// 3.3 and later did not settle its pair until it was shown (#888), so #882 kept away from its
+// S0 then (through the valuesUnreadableAtInit() guard); the pair is settled at build now, and
+// the same numeric shape (a from_min of 12.4 on a step of 1) is #882 at S0 the same way.
+// Bug caught: an S0 exemption for sliders built hidden on jQuery 3.3 and later put back in
+// #882, which leaves these S0 limits failures red as findings there.
+test('#882 matches the S0 limits of a slider built hidden on both sides of the jQuery 3.3 split', () => {
+    const numeric = { type: 'double', min: 0, max: 100, step: 1, from: 10, to: 70, from_min: 12.4, __hidden_at_init: true };
+    for (const [side, env] of BOTH_SIDES) {
+        assert.equal(hit(M024, 'S0', 'limits', { env }), 882, `m024, ${side}`);
+        assert.equal(hit(numeric, 'S0', 'limits', { env }), 882, `numeric, ${side}`);
+    }
 });
 
-// A matrix run that forgot to read the environment would otherwise have the register pick
-// one of the two answers above for it, silently, on every build.
-// Bug caught: builtBlind() defaulting a missing env (to either answer) instead of throwing.
-test('a hidden configuration judged without env makes the register throw, naming the field', () => {
-    const hidden = { values: [10, 20, 30, 40, 50], from: 1, __hidden_at_init: true };
-    assert.throws(() => judgeStage([], ctxOf(hidden, 'S0', { env: undefined }), []), /hiddenTrackMeasuresZero/);
-    assert.throws(() => judgeStage([], ctxOf(hidden, 'S0', { env: { jquery: '3.7.1' } }), []), /hiddenTrackMeasuresZero/);
+// The limits rule is #882's on m024; its input and bounds rules are nobody's. m024's input now
+// holds the entries the handles stand on, "30;40", as a visible build's does.
+// Bug caught: #882's predicate widened from `id !== 'limits'` to also claim 'input' (or
+// 'bounds'), which would annotate a wrong input on a slider with an off-scale limit away.
+test('nothing claims the S0 input or bounds of m024 built hidden', () => {
+    for (const [side, env] of BOTH_SIDES) {
+        assert.equal(hit(M024, 'S0', 'input', { env }), null, side);
+        assert.equal(hit(M024, 'S0', 'bounds', { env }), null, side);
+    }
+});
 
-    // A slider built visible does not depend on the measurement, so it needs no env.
-    const visible = { values: [10, 20, 30, 40, 50], from: 1 };
-    assert.deepEqual(judgeStage([], ctxOf(visible, 'S0', { env: undefined }), []), { real: [], annotations: [] });
+// No entry reads env any more, so a context without one judges a slider built hidden like any
+// other. The configurations are the ones every entry's predicate gets furthest into (m024's
+// off-scale limit, interval, fixed handle and value attribute; m025's locked interval; a
+// numeric off-scale limit), at every stage, with no failure handed in, so the retirement
+// check asks every entry about every rule and each predicate runs to its end.
+// Bug caught: an entry that reads ctx.env again (for instance an S0 exemption for sliders
+// built hidden, `ctx.env.hiddenTrackMeasuresZero`), which throws a TypeError here.
+test('a hidden configuration judged without env is judged like any other', () => {
+    const hidden = { values: [10, 20, 30, 40, 50], from: 1, __hidden_at_init: true };
+    assert.deepEqual(judgeStage([], ctxOf(hidden, 'S0', { env: undefined }), []), { real: [], annotations: [] });
+
+    const m025 = {
+        type: 'double', values: ['10', '20', '30', '40', '50'], values_raw: true, from: 1, to: 3,
+        min_interval: 4, max_interval: 4, from_fixed: true, drag_interval: true, __hidden_at_init: true
+    };
+    const numeric = { type: 'double', min: 0, max: 100, step: 1, from: 10, to: 70, from_min: 12.4, __hidden_at_init: true };
+    const stages = ['S0', 'S1', 'S2', 'S3', 'S4a', 'S4b', 'S4c', 'S4d', 'S5', 'S6', 'S7', 'S8', 'S9'];
+    for (const cfg of [M024, m025, numeric]) {
+        for (const stage of stages) {
+            const over = { env: undefined, prev: prevOf(1, 3), expectations: { changed: true, handle: 'from' } };
+            assert.doesNotThrow(() => judgeStage([], ctxOf(cfg, stage, over), []), `${stage}`);
+        }
+    }
 });
 
 // ------------------------------------- #879 a whole-interval move against a handle limit
@@ -740,49 +667,52 @@ test('#894 does not excuse a closed interval that validate() settles against a h
 // ones that are still real and the annotations for the ones a filed bug covers, and it fails
 // when a registered entry stops reproducing.
 
-// The worked example is #897 on m002's shape, cut down: a slider built inside a hidden container
-// on a jQuery build that measures a hidden track as zero (these contexts' default env) reports
-// no from_pretty in its onStart payload. The entry claims that callbacks text at S0 and nothing
-// else, so at S0 it is the only entry this configuration carries.
-const HIDDEN = { min: 0, max: 100, from: 30, step: 1, __hidden_at_init: true };
-const MISSING_TEXT = {
-    id: 'callbacks',
-    message: prettyFailure('onStart', 'from_pretty', '30', 'undefined')
+// The worked example is #882 on the shape of its own rounding row above: from_min 2.4 on the
+// 0.5 / step 1 scale, which the clamp at S0 rounds down to 2, below the limit. (Until #897 was
+// fixed the example was #897's missing from_pretty on a slider built hidden; that entry is
+// retired.) The entry claims the limits rule's "passed below/above" messages at S0, so at S0 it
+// is the only entry this configuration carries.
+const CROSSED = { min: 0.5, max: 10.5, step: 1, from: 1.5, from_min: 2.4 };
+const CROSSING = {
+    id: 'limits',
+    message: 'limits: from passed below from_min (expected ">= 2.4", got 2) after S0'
 };
 
 // Bug caught: judgeStage reporting a failure a filed bug already covers, which would leave the
 // matrix red on every known bug and make the suite unrunnable.
 test('judgeStage annotates a failure its register entry was filed for', () => {
-    const { real, annotations } = judgeStage([MISSING_TEXT], ctxOf(HIDDEN, 'S0'), []);
+    const { real, annotations } = judgeStage([CROSSING], ctxOf(CROSSED, 'S0'), []);
     assert.deepEqual(real, []);
     assert.equal(annotations.length, 1);
-    assert.equal(annotations[0].issue, 897);
-    assert.equal(annotations[0].id, 'callbacks');
+    assert.equal(annotations[0].issue, 882);
+    assert.equal(annotations[0].id, 'limits');
     assert.equal(annotations[0].stage, 'S0');
-    assert.equal(annotations[0].message, MISSING_TEXT.message);
+    assert.equal(annotations[0].message, CROSSING.message);
 });
 
 // Bug caught: judgeStage staying silent when a bug is fixed, so the register would keep
 // excusing a cell that is healthy again and nobody would retire the entry.
 test('judgeStage reports a register entry that no longer reproduces', () => {
-    const { real, annotations } = judgeStage([], ctxOf(HIDDEN, 'S0'), []);
+    const { real, annotations } = judgeStage([], ctxOf(CROSSED, 'S0'), []);
     assert.deepEqual(annotations, []);
     assert.equal(real.length, 1);
-    assert.equal(real[0].id, 'callbacks');
-    assert.match(real[0].message, /#897 no longer reproduces/);
+    assert.equal(real[0].id, 'limits');
+    assert.match(real[0].message, /#882 no longer reproduces/);
 
     // A rule the stage did not check at all (no oracle for it) cannot be retired on.
-    assert.deepEqual(judgeStage([], ctxOf(HIDDEN, 'S0'), ['callbacks']), { real: [], annotations: [] });
+    assert.deepEqual(judgeStage([], ctxOf(CROSSED, 'S0'), ['limits']), { real: [], annotations: [] });
 });
 
 // Bug caught: judgeStage matching on the invariant id alone -- a second, unrelated failure of
 // the same rule on a configuration that carries a filed bug would be annotated away with it.
 test('judgeStage keeps a failure whose message the entry was not filed for', () => {
     const other = {
-        id: 'callbacks',
-        message: 'callbacks: onChange must not fire while the slider is created (expected 0, got 1) after S0'
+        id: 'limits',
+        // A synthetic message: no invariant reports this wording; it stands for any limits
+        // failure #882's `what` does not cover.
+        message: 'limits: from_min must hold the from handle (expected ">= 2.4", got 0.5) after S0'
     };
-    const { real, annotations } = judgeStage([MISSING_TEXT, other], ctxOf(HIDDEN, 'S0'), []);
+    const { real, annotations } = judgeStage([CROSSING, other], ctxOf(CROSSED, 'S0'), []);
     assert.equal(annotations.length, 1);
     assert.deepEqual(real, [other]);
 

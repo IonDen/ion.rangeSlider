@@ -21,7 +21,7 @@
         ? '/test/' + jq
         : '/node_modules/' + jq + '/dist/' + (q.slim === '1' ? 'jquery.slim.js' : 'jquery.js');
     var min = q.min === '1';
-    window.__irs = { ready: false, events: [], q: q, jquerySrc: jqSrc, min: min };
+    window.__irs = { ready: false, events: [], payloads: [], q: q, jquerySrc: jqSrc, min: min };
     document.write('<link rel="stylesheet" href="/css/ion.rangeSlider' + (min ? '.min' : '') + '.css">');
     document.write('<script src="' + jqSrc + '"><\/script>');
     document.write('<script src="/js/ion.rangeSlider' + (min ? '.min' : '') + '.js"><\/script>');
@@ -69,6 +69,19 @@
                             // fields via toMatchObject(), never the whole object.
                             min_pretty: data.min_pretty, max_pretty: data.max_pretty
                         });
+                        if (q.payload === '1') {
+                            // #888/#897: opt-in copy of EVERY key the callback
+                            // was handed except the two jQuery refs (input,
+                            // slider), so a comparison of whole payloads covers
+                            // a field added later without editing the recorder.
+                            var copy = {};
+                            for (var key in data) {
+                                if (Object.prototype.hasOwnProperty.call(data, key) && key !== 'input' && key !== 'slider') {
+                                    copy[key] = data[key];
+                                }
+                            }
+                            window.__irs.payloads.push({ type: name, which: which, data: copy });
+                        }
                     };
                 })(names[n]);
             }

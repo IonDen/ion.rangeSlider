@@ -11,11 +11,13 @@ const PLUGIN = readFileSync(new URL('../../js/ion.rangeSlider.js', import.meta.u
  * registered on the node:test context so a throwing test never leaves the
  * plugin's 300 ms idle timer alive.
  *
- * jsdom has no layout: every width is 0, calc() and drawHandles() return early,
- * so result.*_percent, labels, grid, onChange and resize are never computed here
- * unless a test stubs the geometry (outerWidth/offset on $cache) the way the
- * drag tests do. Test the pure methods and the validated options; real geometry
- * belongs to Playwright.
+ * jsdom has no layout: every width is 0. Since #888/#897 calc()'s "base" pass
+ * (build, update(), reset()) still settles the pair and writes result
+ * (from/to, *_percent, *_pretty, *_value) and the input without a width, as for
+ * a slider built in a hidden container; drawHandles() returns early, so labels,
+ * grid, handle positions, onChange and resize are never computed here unless a
+ * test stubs the geometry (outerWidth/offset on $cache) the way the drag tests
+ * do. Real geometry belongs to Playwright.
  */
 export function createSlider(t, html, options, setup) {
   const dom = new JSDOM(`<!doctype html><html><body>${html}</body></html>`, {

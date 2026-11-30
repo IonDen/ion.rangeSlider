@@ -687,6 +687,18 @@
 
             if (!is_update) {
                 this.drawHandles();
+
+                // #888: a slider drawn here has settled its pair twice by now
+                // (calc() above, then drawHandles()'s first draw), and onInit
+                // reports the second; the second can move a percent that
+                // started off the step scale. A slider with no width to draw
+                // on settles it a second time here, so its onInit carries
+                // what a drawn slider's does.
+                if (!this.coords.w_rs) {
+                    this.target = "base";
+                    this.calc(true);
+                }
+
                 this.callOnInit();
             }
 
@@ -1623,7 +1635,29 @@
                 this.calcHandlePercent();
             }
 
+            // #888, #897: without a width (a slider built inside a hidden
+            // container, on jQuery 3.3 and later) there is nothing to draw,
+            // but the pair is settled all the same: the "base" pass (build,
+            // update(), reset()) works in real percents, which need no width,
+            // and writes the result the callbacks and the input read. Only
+            // the geometry below (fake percents, bar, labels) waits for a
+            // width; "base_geometry" leaves exactly that pending, so the
+            // next calc() with a width draws the real percents settled here
+            // without settling them again (a second settling can move a
+            // percent that started off the step scale, which a slider that
+            // was never hidden would not do). That is the first draw of a
+            // slider built hidden, at any width, and the redraw of a slider
+            // shown again at the width it was drawn at; a slider drawn
+            // before and shown at a new width settles again in drawHandles(),
+            // as any resize does. A pointer target needs a width to mean
+            // anything, so it waits too.
             if (!this.coords.w_rs) {
+                if (this.target === "base") {
+                    this.calcBaseReal();
+                    this.calcResult();
+                    this.target = "base_geometry";
+                }
+
                 return;
             }
 
@@ -1649,26 +1683,20 @@
 
             switch (this.target) {
                 case "base":
-                    var w = (this.options.max - this.options.min) / 100,
-                        f = 0,
-                        t = 0;
+                    this.calcBaseReal();
 
-                    // #896: a zero value range has one position, 0 %, and w is
-                    // 0 there, so the division is skipped (the same check as
-                    // calcWithStep()).
-                    if (this.options.min !== this.options.max) {
-                        f = (this.result.from - this.options.min) / w;
-                        t = (this.result.to - this.options.min) / w;
-                    }
+                    this.coords.p_single_fake = this.convertToFakePercent(this.coords.p_single_real);
+                    this.coords.p_from_fake = this.convertToFakePercent(this.coords.p_from_real);
+                    this.coords.p_to_fake = this.convertToFakePercent(this.coords.p_to_real);
 
-                    this.coords.p_single_real = this.toFixed(f);
-                    this.coords.p_from_real = this.toFixed(f);
-                    this.coords.p_to_real = this.toFixed(t);
+                    this.target = null;
 
-                    this.coords.p_single_real = this.checkDiapason(this.coords.p_single_real, this.options.from_min, this.options.from_max);
-                    this.coords.p_from_real = this.checkDiapason(this.coords.p_from_real, this.options.from_min, this.options.from_max);
-                    this.coords.p_to_real = this.checkDiapason(this.coords.p_to_real, this.options.to_min, this.options.to_max);
+                    break;
 
+                case "base_geometry":
+                    // #888: the pair was settled without a width (see the top
+                    // of calc()); only its geometry is left to compute.
+                    // calcResult() below writes the same values again.
                     this.coords.p_single_fake = this.convertToFakePercent(this.coords.p_single_real);
                     this.coords.p_from_fake = this.convertToFakePercent(this.coords.p_from_real);
                     this.coords.p_to_fake = this.convertToFakePercent(this.coords.p_to_real);
@@ -1876,21 +1904,65 @@
             if (this.options.type === "single") {
                 this.coords.p_bar_x = (this.coords.p_handle / 2);
                 this.coords.p_bar_w = this.coords.p_single_fake;
+            } else {
+                this.coords.p_bar_x = this.toFixed(this.coords.p_from_fake + (this.coords.p_handle / 2));
+                this.coords.p_bar_w = this.toFixed(this.coords.p_to_fake - this.coords.p_from_fake);
+            }
 
+            this.calcResult();
+
+            this.calcMinMax();
+            this.calcLabels();
+        },
+
+
+        /**
+         * The "base" pass's positions in real percent (0-100 over the value
+         * range): result.from and result.to converted, then held inside
+         * from_min/from_max and to_min/to_max. Needs no width, so it also runs
+         * for a slider that has not been drawn yet (#888, #897).
+         */
+        calcBaseReal: function () {
+            var w = (this.options.max - this.options.min) / 100,
+                f = 0,
+                t = 0;
+
+            // #896: a zero value range has one position, 0 %, and w is
+            // 0 there, so the division is skipped (the same check as
+            // calcWithStep()).
+            if (this.options.min !== this.options.max) {
+                f = (this.result.from - this.options.min) / w;
+                t = (this.result.to - this.options.min) / w;
+            }
+
+            this.coords.p_single_real = this.toFixed(f);
+            this.coords.p_from_real = this.toFixed(f);
+            this.coords.p_to_real = this.toFixed(t);
+
+            this.coords.p_single_real = this.checkDiapason(this.coords.p_single_real, this.options.from_min, this.options.from_max);
+            this.coords.p_from_real = this.checkDiapason(this.coords.p_from_real, this.options.from_min, this.options.from_max);
+            this.coords.p_to_real = this.checkDiapason(this.coords.p_to_real, this.options.to_min, this.options.to_max);
+        },
+
+        /**
+         * Writes the handles' real percents into result: from/to, their
+         * percents, their formatted text and, in values mode, their entries.
+         * The one place calc() writes result, with or without a width, so a
+         * slider not drawn yet reports what a drawn one does (#888, #897).
+         */
+        calcResult: function () {
+            if (this.options.type === "single") {
                 this.result.from_percent = this.coords.p_single_real;
                 this.result.from = this.convertToValue(this.coords.p_single_real);
 
                 // #909: a single slider's "to" never moves (only "from"
-                // does), but updateTo() (update()/reset()) still writes
-                // to_percent, to_pretty and to_value from it for every type;
-                // this branch wrote none of the three, so a single slider's
-                // callback data started at the constructor's to_percent (0),
-                // had no to_pretty key, and to_value stayed the constructor's
-                // null, until the first update() or reset() wrote them --
-                // and then kept whatever updateTo() last wrote even through
-                // later drags and key presses, since result is one object
-                // mutated in place. Mirrors updateTo() exactly so the shape
-                // and values are the same from the first callback on.
+                // does), but its callback data carries to_percent, to_pretty
+                // and to_value all the same. calc() once wrote none of the
+                // three for the single type while updateTo() wrote them, so
+                // the payload changed shape at the first update() or
+                // reset(). They are written here for every type, so the
+                // shape and values are the same from the first callback on;
+                // since #888/#897 this is their only writer.
                 this.result.to_percent = this.convertToPercent(this.result.to);
 
                 if (this.options.values.length) {
@@ -1905,16 +1977,15 @@
                     this.result.to_value = this.options.values[this.result.to];
                 } else {
                     this.result.from_pretty = this._prettify(this.result.from);
-
-                    // #909: see the comment above; to_value has no fill here
-                    // because it is already null from the constructor and
-                    // this branch never runs in values mode.
                     this.result.to_pretty = this._prettify(this.result.to);
+
+                    // #883: without values both entries are null, also when
+                    // update() has just switched values mode off (an entry
+                    // left from before would otherwise stay).
+                    this.result.from_value = null;
+                    this.result.to_value = null;
                 }
             } else {
-                this.coords.p_bar_x = this.toFixed(this.coords.p_from_fake + (this.coords.p_handle / 2));
-                this.coords.p_bar_w = this.toFixed(this.coords.p_to_fake - this.coords.p_from_fake);
-
                 this.result.from_percent = this.coords.p_from_real;
                 this.result.from = this.convertToValue(this.coords.p_from_real);
                 this.result.to_percent = this.coords.p_to_real;
@@ -1929,13 +2000,13 @@
                 } else {
                     this.result.from_pretty = this._prettify(this.result.from);
                     this.result.to_pretty = this._prettify(this.result.to);
+
+                    // #883: see the single type above.
+                    this.result.from_value = null;
+                    this.result.to_value = null;
                 }
             }
-
-            this.calcMinMax();
-            this.calcLabels();
         },
-
 
         /**
          * calculates pointer X in percent
@@ -2107,7 +2178,15 @@
             }
 
             if (this.coords.w_rs !== this.coords.w_rs_old) {
-                this.target = "base";
+                // #888: a slider that has never been drawn (built hidden)
+                // draws the pair it settled without a width (see calc()) as
+                // settled on its first draw; settling it again could move a
+                // percent that started off the step scale, which the same
+                // slider built visible would not do. A slider drawn before
+                // settles again at a new width, as any resize does.
+                if (this.target !== "base_geometry" || this.coords.w_rs_old) {
+                    this.target = "base";
+                }
                 this.is_resize = true;
             }
 
@@ -2490,6 +2569,7 @@
          * yet at this point (drawHandles() bails out early when the
          * container has no width), so an edit made here does not survive
          * the later render that runs once the container becomes visible.
+         * The data it receives is settled all the same (#888, #897).
          */
         callOnInit: function () {
             if (!this.options) {
@@ -3420,14 +3500,15 @@
          * of min..max.
          *
          * The per-handle limits are then applied once more. calc()'s "base"
-         * branch, which draws the pair a slider is built or updated with,
-         * clamps each handle to its own limits after validate(), so in such a
-         * conflict the limit wins there and the interval stays broken (a drag
-         * applies them the other way round). Clamping here too keeps the
-         * options and the input on the pair the slider draws, also for a
-         * slider built hidden, where that branch does not run. Outside a
-         * conflict this clamp changes nothing, except where the step rounding
-         * carries a handle across a per-handle limit that is off the scale.
+         * pass, which settles the pair a slider is built, updated or reset
+         * with, clamps each handle to its own limits after validate(), so in
+         * such a conflict the limit wins there and the interval stays broken
+         * (a drag applies them the other way round). Clamping here too keeps
+         * the options on the pair the slider draws and reports. Since
+         * #888/#897 that pass also runs, without its drawing, for a slider
+         * built, updated or reset while it is hidden. Outside a conflict this
+         * clamp changes nothing, except where the step rounding carries a
+         * handle across a per-handle limit that is off the scale.
          *
          * The moved value is rounded as a drag rounds it (convertToValue(): to
          * the step's decimals, or to scale points with step_from_min), so an
@@ -3670,52 +3751,27 @@
             return decorated;
         },
 
+        /**
+         * Hands the validated from and its limits to result: result.from is
+         * the starting value calc()'s "base" pass settles (update() and reset()
+         * run it right after, through init(true)). from_percent, from_pretty
+         * and from_value are not written here: calcResult() is their only
+         * writer, so what onUpdate and the input receive comes from the one
+         * pass that also places the handle (#888, #897).
+         */
         updateFrom: function () {
             this.result.from = this.options.from;
-            this.result.from_percent = this.convertToPercent(this.result.from);
-
-            if (this.options.values.length) {
-                // #661: values mode -- see calc()'s single-branch comment above.
-                this.result.from_pretty = this.options.p_values[this.result.from];
-            } else {
-                this.result.from_pretty = this._prettify(this.result.from);
-            }
-
             this.result.from_min = this.options.from_min;
             this.result.from_max = this.options.from_max;
-
-            // #883: validate() leaves an empty values array on a slider
-            // without values, which a bare truthiness check lets through, and
-            // an entry read from it is undefined. Without values from_value
-            // is null, as the constructor's result object starts it, also
-            // when update() has just switched values mode off.
-            if (this.options.values.length) {
-                this.result.from_value = this.options.values[this.result.from];
-            } else {
-                this.result.from_value = null;
-            }
         },
 
+        /**
+         * The to twin of updateFrom(): result.to and its limits only.
+         */
         updateTo: function () {
             this.result.to = this.options.to;
-            this.result.to_percent = this.convertToPercent(this.result.to);
-
-            if (this.options.values.length) {
-                // #661: values mode -- see calc()'s single-branch comment above.
-                this.result.to_pretty = this.options.p_values[this.result.to];
-            } else {
-                this.result.to_pretty = this._prettify(this.result.to);
-            }
-
             this.result.to_min = this.options.to_min;
             this.result.to_max = this.options.to_max;
-
-            // #883: see updateFrom(); without values to_value is null.
-            if (this.options.values.length) {
-                this.result.to_value = this.options.values[this.result.to];
-            } else {
-                this.result.to_value = null;
-            }
         },
 
         updateResult: function () {

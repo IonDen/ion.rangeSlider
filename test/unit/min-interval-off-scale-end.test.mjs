@@ -77,17 +77,32 @@ function press(s, which) {
   return s.$input.val();
 }
 
-/** The pair validate() leaves at build time, read off the input. */
+/**
+ * The pair a slider holds at build time, as "<input> | <options>": the input (what a form
+ * submits) and the pair validate() left in the options. Since #888/#897 calc()'s "base" pass
+ * settles the pair without a width too, as for a visible slider, and re-clamps and rounds it
+ * there; the options half keeps a validate() that skipped a step calc() makes up for visible.
+ */
 function built(t, options) {
-  const { $input } = createSlider(t, '<input>', options);
-  return $input.prop('value');
+  const { $input, slider } = createSlider(t, '<input>', options);
+  return $input.prop('value') + ' | ' + slider.options.from + ';' + slider.options.to;
 }
 
-/** The pair validate() leaves after update(`changes`) on a slider built on `options`. */
+/** The pair validate() leaves at build time, read off the validated options. */
+function validatedPair(t, options) {
+  const { slider } = createSlider(t, '<input>', options);
+  return slider.options.from + ';' + slider.options.to;
+}
+
+/**
+ * The pair a slider holds after update(`changes`) on a slider built on `options`, as
+ * "<input> | <options>" (see built(): the input after calc()'s base pass, and validate()'s
+ * own pair).
+ */
 function updated(t, options, changes) {
   const { $input, slider } = createSlider(t, '<input>', options);
   slider.update(changes);
-  return $input.prop('value');
+  return $input.prop('value') + ' | ' + slider.options.from + ';' + slider.options.to;
 }
 
 // ---- the fix ------------------------------------------------------------------------------------
@@ -143,14 +158,14 @@ test('#881 issue slider: a track click near the right end moves from to 9 below 
 // (fitIntervals()) and opens on 9. Before: 10;10.5. Bug caught: fitIntervals()'s "to stops on its
 // window's edge" branch keeping `this.convertToValue(this.convertToPercent(to_hi - o.min_interval))`.
 test('#881 issue slider built on 10;10.5 opens on 9;10.5', (t) => {
-  assert.equal(built(t, Object.assign({}, ISSUE, { from: 10, to: 10.5 })), '9;10.5');
+  assert.equal(built(t, Object.assign({}, ISSUE, { from: 10, to: 10.5 })), '9;10.5 | 9;10.5');
 });
 
 // update({from: 10}) on 5;10.5 prefers the from handle, which the interval holds on 9. Before:
 // 10;10.5 (the rounded 9.5 is not below 10, so nothing moved). Bug caught: fitIntervals()'s
 // preferred-from branch keeping `this.convertToValue(this.convertToPercent(to - o.min_interval))`.
 test('#881 issue slider: update({from: 10}) on 5;10.5 leaves 9;10.5', (t) => {
-  assert.equal(updated(t, Object.assign({}, ISSUE, { from: 5, to: 10.5 }), { from: 10 }), '9;10.5');
+  assert.equal(updated(t, Object.assign({}, ISSUE, { from: 5, to: 10.5 }), { from: 10 }), '9;10.5 | 9;10.5');
 });
 
 // The mirror at min: the to handle driven down onto a from on 0.4 stops on 2, the nearest value
@@ -202,7 +217,7 @@ test('#881 issue slider with drag_over_limit and to_fixed: from dragged to the t
 // caught: fitIntervals()'s preferred-to branch keeping
 // `this.convertToValue(this.convertToPercent(from + o.min_interval))`: 0.4;1.
 test('#881 mirror built on 0.4;1 opens on 0.4;2', (t) => {
-  assert.equal(built(t, Object.assign({}, MIRROR, { from: 0.4, to: 1 })), '0.4;2');
+  assert.equal(built(t, Object.assign({}, MIRROR, { from: 0.4, to: 1 })), '0.4;2 | 0.4;2');
 });
 
 // update({from: 0.4, min_interval: 1}) on 0.6;1 prefers the from handle, which stops on min, so
@@ -211,7 +226,7 @@ test('#881 mirror built on 0.4;1 opens on 0.4;2', (t) => {
 // `this.convertToValue(this.convertToPercent(from_lo + o.min_interval))`: 0.4;1.
 test('#881 mirror: update({from: 0.4, min_interval: 1}) on 0.6;1 leaves 0.4;2', (t) => {
   const options = { type: 'double', min: 0.4, max: 10.4, step: 1, from: 0.6, to: 1 };
-  assert.equal(updated(t, options, { from: 0.4, min_interval: 1 }), '0.4;2');
+  assert.equal(updated(t, options, { from: 0.4, min_interval: 1 }), '0.4;2 | 0.4;2');
 });
 
 // On min 0.4, max 10.9, step 1 the grid's last point lies past 100 %, where calcWithStep() puts
@@ -248,8 +263,12 @@ test('#881 guard: a point outside the moved handle\'s own limit leaves the old c
 // before. Bug caught: the helper's to_max/from_max exit dropped (the
 // `next > (down ? o.to_max : o.from_max)` line removed from its exit test): 8;1.8. The
 // to_min/from_min half of that exit is kept for symmetry; no build tried reaches it.
+// validate()'s pair is read off the options here: the first draw rounds the to handle's
+// 1.8 onto the scale point 2, across its own to_max (#882, the same on a visible slider), so
+// the input reads 9;2. Until #888/#897 jsdom showed validate()'s pair in the input because
+// calc() wrote nothing there without a width.
 test('#881 a build whose limits leave no pair keeps the old clamp: 9;1.8', (t) => {
-  assert.equal(built(t, Object.assign({}, ISSUE, { min_interval: 2, to_max: 1.8, from: 10, to: 10.5 })), '9;1.8');
+  assert.equal(validatedPair(t, Object.assign({}, ISSUE, { min_interval: 2, to_max: 1.8, from: 10, to: 10.5 })), '9;1.8');
 });
 
 // With max_interval set as well the old clamp stands, because the nearest point that holds
@@ -262,7 +281,7 @@ test('#881 a build whose limits leave no pair keeps the old clamp: 9;1.8', (t) =
 // max_interval exit dropped (`o.max_interval ||` removed from its exit test): 0.123;2 each time.
 test('#881 with max_interval set the old clamp stands on min 0.123, max 10.123: 0.123;1', (t) => {
   const both = { type: 'double', min: 0.123, max: 10.123, step: 1, min_interval: 1, max_interval: 1.4, from: 0.123, to: 1 };
-  assert.equal(built(t, both), '0.123;1');
+  assert.equal(built(t, both), '0.123;1 | 0.123;1');
 
   const plain = open(t, Object.assign({}, both, { to: 1.5 }));
   assert.equal(plain.$input.val(), '0.123;2');
@@ -278,7 +297,7 @@ test('#881 with max_interval set the old clamp stands on min 0.123, max 10.123: 
 // max_interval then pulls the to handle in to 10: 9;10, a to that has left max. Bug caught: the
 // helper's max_interval exit dropped: 9;10.
 test('#881 with max_interval set the issue slider built on 10;10.5 keeps 10;10.5', (t) => {
-  assert.equal(built(t, Object.assign({}, ISSUE, { max_interval: 1.4, from: 10, to: 10.5 })), '10;10.5');
+  assert.equal(built(t, Object.assign({}, ISSUE, { max_interval: 1.4, from: 10, to: 10.5 })), '10;10.5 | 10;10.5');
 });
 
 // An end on the grid. On {0, 10, 1} with min_interval 1 the clamp lands on 9, exactly 1 below

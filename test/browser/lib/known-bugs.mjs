@@ -7,10 +7,10 @@
  *
  * An entry is:
  *   {
- *     issue: 897,                                   // the filed GitHub issue number
- *     title: 'a slider built inside a hidden container reports no from_pretty or to_pretty in onStart and onInit',   // one line, in the glossary's words
- *     what: /(from|to)_pretty must be the formatted [a-z]+ value \(expected .*, got undefined\)/,   // the failure MESSAGES this bug produces
- *     matches(ctx, id) { return id === 'callbacks' && stageOf(ctx) === 'S0' && builtBlind(ctx); }
+ *     issue: 879,                                   // the filed GitHub issue number
+ *     title: 'a whole-interval move against from_max or to_min stretches the interval instead of moving it',   // one line, in the glossary's words
+ *     what: /moves the whole interval/,             // the failure MESSAGES this bug produces
+ *     matches(ctx, id) { return id === 'intervals' && ...; }   // the configurations and stages that carry it
  *   }
  *
  * `what` is the second half of the entry and is not optional: `matches` says which
@@ -25,7 +25,8 @@
  *
  *   - `cfg`, the option set the plugin was built with, including the two fields
  *     matrix.spec.mjs adds for the register: `__hidden_at_init` (the fixture built the
- *     slider inside a display:none container) and `__value_attr` (the input carried this
+ *     slider inside a display:none container; no entry reads it since #888/#897) and
+ *     `__value_attr` (the input carried this
  *     value attribute, which is how the entry placed its from/to; rebuiltPair() reads it).
  *     Both are configuration -- the readme documents the hidden container and the value
  *     attribute as ways to build a slider -- and neither can be read off the option set
@@ -34,8 +35,9 @@
  *   - `prev`, the state the stage STARTED from.
  *   - `env`, the environment the run is in (./env.mjs): today, whether the jQuery build
  *     under test measures a hidden track as zero. It is neither configuration nor the
- *     outcome being judged; it decides what a slider built hidden reports at init (see
- *     builtBlind below).
+ *     outcome being judged. No entry reads it: since #888/#897 a slider built hidden
+ *     reports at init what the same slider built visible does on every build, so nothing
+ *     the register says depends on the jQuery 3.3 split any more.
  *
  * What a predicate may NOT read: `ctx.state`, the outcome being judged, and the entry
  * id. The outcome is off limits because a predicate that watched the value it excuses
@@ -148,48 +150,6 @@ const isKeyStage = (ctx) => /^S4/.test(stageOf(ctx));
 const isInteractionStage = (ctx) => /^S[1-5]/.test(stageOf(ctx));
 const valuesOf = (state) => (state && state.values) || { from: null, to: null };
 const promised = (ctx) => ctx.expectations || {};
-
-/**
- * Was the slider built hidden on a jQuery build that measures a hidden track as zero?
- *
- * Inside a display:none container the slider's `width: 100%` stays unresolved, and the
- * browser reports its computed width as "100%". jQuery before 3.3 parses that as 100 px, so a
- * slider built hidden there renders at init as a visible one does. jQuery 3.3 and later refuse
- * a width that is not in pixels and report 0, because an element inside a display:none
- * container has no rendered box (3.3 reads offsetWidth; 3.4 and later skip it for a hidden
- * element and return 0 directly), and the slider has no track to place its handles on until
- * the container is shown. What the register says of a slider built hidden (#888, #897)
- * happens on the second kind of build only, and matrix.spec.mjs reads which kind the run is
- * on into ctx.env (./env.mjs).
- *
- * @param {object} ctx
- * @returns {boolean}
- * @throws {Error} when the slider was built hidden and ctx.env carries no boolean
- *   hiddenTrackMeasuresZero: a default would claim, or leave real, every hidden cell on one
- *   side of the jQuery 3.3 split without a word.
- */
-function builtBlind(ctx) {
-    if (!ctx.cfg.__hidden_at_init) return false;
-    const env = ctx.env;
-    if (!env || typeof env.hiddenTrackMeasuresZero !== 'boolean') {
-        throw new Error('known-bugs: a slider built hidden was judged without a boolean ctx.env.hiddenTrackMeasuresZero (read it with readEnv() from lib/env.mjs)');
-    }
-    return env.hiddenTrackMeasuresZero;
-}
-
-/**
- * At init a values-mode slider built hidden on a jQuery build that measures a hidden track
- * as zero (3.3 and later) reports nothing at all -- its input is empty and its from/to are
- * null (#888) -- so every rule that judges a VALUE passes there and must not be excused by
- * another entry. On an older build the same slider reports at init the pair a visible one
- * does, and the entries written for that pair (#882, #894) apply to it unchanged.
- *
- * @param {object} ctx
- * @returns {boolean}
- */
-function valuesUnreadableAtInit(ctx) {
-    return stageOf(ctx) === 'S0' && builtBlind(ctx) && isValuesMode(ctx.cfg);
-}
 
 /**
  * The per-handle limits a clamp would carry the handle PAST: off the documented scale, and
@@ -438,7 +398,7 @@ function updatedPair(ctx) {
  */
 function intervalLeftBroken(ctx) {
     const cfg = ctx.cfg;
-    if (!isDouble(cfg) || !hasInterval(cfg) || valuesUnreadableAtInit(ctx)) return false;
+    if (!isDouble(cfg) || !hasInterval(cfg)) return false;
     const stage = stageOf(ctx);
     const gapOf = (pair) => gapBetween(pair.from, pair.to);
     if (stage === 'S0') return breaksInterval(gapOf(settledPair(cfg, { from: cfg.from, to: cfg.to }, 'to')), cfg);
@@ -658,63 +618,15 @@ export const KNOWN_BUGS = [
         // the pair of values the stage starts from is part of the predicate.
         matches(ctx, id) {
             if (id !== 'limits' || stageOf(ctx) === 'S8') return false;
-            if (valuesUnreadableAtInit(ctx)) return false;
             const cfg = ctx.cfg;
             // The pair the stage starts from: the previous state, or the configuration
-            // where that state has no value to give (a values-mode slider built hidden on
-            // a jQuery build that measures a hidden track as zero, 3.3 and later, reports
-            // none until it is revealed, so the first stage after the reveal starts from
-            // the configured pair).
+            // where that state has no value to give.
             // Where the handles stand while this stage's clamp runs: the handle need not
             // START inside the limit (m063's S1 drag aims below an off-scale from_min), and
             // one that started inside can be carried back out (m063's S5 bar drag). At S9 it
             // is the pair the second build is handed, which for most entries is the
             // configured one again.
             return pushedIntoAnOffScaleLimit(valuesUnderStage(ctx), cfg);
-        }
-    },
-
-    {
-        issue: 897,
-        title: 'a slider built inside a hidden container reports no from_pretty or to_pretty in onStart and onInit',
-        what: /(from|to)_pretty must be the formatted [a-z]+ value \(expected .*, got undefined\)/,
-        // All twenty-two container=hidden entries, at S0 alone, on a jQuery build that
-        // measures a hidden track as zero (3.3 and later): the onStart and onInit payloads
-        // carry the from and to values but no text for them, while min_pretty and max_pretty
-        // are filled in correctly -- so only the two handle fields are claimed here, and a
-        // missing min_pretty or max_pretty stays a finding of its own. One idle tick after
-        // the container is revealed every later payload carries the text, which is why no
-        // stage after S0 is matched. On an older build the slider renders at init and its
-        // payloads carry the text from the start, so nothing is claimed there (builtBlind).
-        matches(ctx, id) {
-            return id === 'callbacks' && stageOf(ctx) === 'S0' && builtBlind(ctx);
-        }
-    },
-
-    {
-        issue: 888,
-        title: 'a values-mode slider built in a hidden container leaves its input empty',
-        what: /must be a number|must be one of the values entries|must carry one value per handle|_value must be the entry|handle moved|changed its (from|to) value|must fire onChange/,
-        // On a jQuery build that measures a hidden track as zero (3.3 and later): at S0 the
-        // input is empty, from is null and the onStart/onInit payloads carry from_value
-        // null. One idle tick after the container is revealed the slider fills everything
-        // in -- and that filling-in reads as a value change that never happened, so the
-        // first stage after the reveal reports a moved fixed handle, a changed value on an
-        // inert slider and a missing onChange. All of it is the empty input working its way
-        // out, which is why S1 is part of the entry. On an older build the slider fills its
-        // input at init and none of this happens (builtBlind).
-        matches(ctx, id) {
-            const cfg = ctx.cfg;
-            const stage = stageOf(ctx);
-            if (!builtBlind(ctx) || !isValuesMode(cfg)) return false;
-            if (stage === 'S0') return id === 'input' || id === 'bounds' || id === 'callbacks';
-            if (stage !== 'S1') return false;
-            // Which rule sees the phantom change depends on the slider: a fixed handle
-            // reports a move, an inert one reports a changed value, and a live one owes
-            // the onChange the plugin never fired for it.
-            if (id === 'fixed') return !!(cfg.from_fixed || cfg.to_fixed);
-            if (id === 'inert') return isInert(cfg);
-            return id === 'callbacks' && !isInert(cfg);
         }
     },
 
@@ -830,12 +742,14 @@ export const KNOWN_BUGS = [
 /**
  * The register entry that covers this failure, if any.
  *
- * With a message, an entry answers only when its `what` pattern covers that message: two
- * entries can match the same configuration and rule (a values-mode slider built hidden
- * carries both #888 and #897 on the callbacks rule at S0), and the message is what tells
- * them apart. Without one the question is the
- * weaker "does any entry claim this configuration and rule at all", which is what the
- * retirement check in judgeStage() asks.
+ * With a message, an entry answers only when its `what` pattern covers that message: an
+ * entry that matches the configuration and rule but not the message is skipped (#879 claims
+ * the intervals rule at S3 and S5 for "moves the whole interval" only, and every other
+ * intervals message there is another entry's or stays real). When two entries match and both patterns cover the message, the first in the
+ * list answers: #882 and #894 both cover "passed below/above" on the limits rule, and on a
+ * cell both match (m011, S1 to S5) #882, listed first, is the one reported. Without a message
+ * the question is the weaker "does any entry claim this configuration and rule at all", which
+ * is what the retirement check in judgeStage() asks.
  *
  * @param {object} ctx        the invariant context ({ state, cfg, stage, prev, expectations, env })
  * @param {string} id         the failing invariant id

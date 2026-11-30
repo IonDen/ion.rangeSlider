@@ -26,8 +26,8 @@
  * flex parent lands where it does in a block one.
  *
  * These are characterization tests of shipped behaviour, so each row names in a comment
- * the one-line change to js/ion.rangeSlider.js that reds it; the two rows tagged with a
- * filed defect name it for the builds that do not reproduce the defect. Each was applied
+ * the one-line change to js/ion.rangeSlider.js that reds it; the hidden rows name it for
+ * both sides of the jQuery 3.3 split where the two differ. Each was applied
  * live, run, watched red and reverted. The no-change assertions of the reveal and resize
  * rows are guarded twice in the plugin, and their comments say which change reds them.
  */
@@ -101,43 +101,156 @@ test.describe(`layout (${LABEL})`, () => {
     });
 
     // readme "Callback data": from_pretty is "FROM formatted", the text the label is built
-    // from. onStart fires before the first render. On jQuery 3.3 and later a slider built
-    // inside a hidden container has measured no track by then, and the two formatted
-    // handle fields are missing from the payload while min_pretty and max_pretty are
-    // filled in (#897). Before 3.3 the same slider is laid out at init and the payload is
-    // complete, so the failure is expected only on the builds that measure the hidden
-    // track as 0.
-    // Mutation caught before 3.3: calc() -> in the single type, drop
-    // `this.result.from_pretty = this._prettify(this.result.from);`, and onStart carries
-    // no from_pretty.
+    // from, and from_percent is where the handle stands on the track. onStart fires before
+    // the first render. On jQuery 3.3 and later a slider built inside a hidden container has
+    // measured no track by then, and until #897 the two formatted handle fields were missing
+    // from the payload and both percents were 0. The value work no longer waits for a width,
+    // so the payload is the one a visible slider hands over, on both sides of the 3.3 split.
+    // Mutations caught on 3.3 and later: calc() -> the widthless pass's
+    // `this.calcResult();` deleted (no from_pretty, percents 0); on every build:
+    // calcResult() -> `this.result.from_pretty = this._prettify(this.result.from);` deleted
+    // in the single type.
     test('onStart from a hidden container carries the formatted handle values (Callback data: from_pretty)', async ({ page }) => {
-        await open(page, { min: 0, max: 100, from: 40 }, { hidden: '1' });
-        const env = await readEnv(page);
-        test.fail(env.hiddenTrackMeasuresZero, '#897: a slider built inside a hidden container reports no from_pretty or to_pretty in onStart and onInit');
+        await open(page, { min: 0, max: 100, from: 40 }, { hidden: '1', record_init: '1' });
 
-        const onStart = (await events(page)).find((e) => e.type === 'onStart');
-        expect(onStart.min_pretty).toBe('0');
-        expect(onStart.from_pretty).toBe('40');
+        for (const type of ['onStart', 'onInit']) {
+            const payload = (await events(page)).find((e) => e.type === type);
+            expect(payload.min_pretty, type).toBe('0');
+            expect(payload.from_pretty, type).toBe('40');
+            expect(payload.to_pretty, type).toBe('100');
+            expect(payload.from_percent, type).toBe(40);
+            expect(payload.to_percent, type).toBe(100);
+        }
     });
 
     // readme "Callback data": in values mode from holds the index and from_value "the
-    // actual entry at that index"; the input carries the entry the same way. On jQuery
-    // 3.3 and later a slider built inside a hidden container reports neither until it is
-    // revealed (#888). Before 3.3 it is laid out at init and reports both, so the failure
-    // is expected only on the builds that measure the hidden track as 0.
-    // Mutation caught before 3.3: writeToInput() -> in the single type's values branch,
-    // `this.$cache.input.prop("value", this.result.from_value)` writes
-    // `this.result.from`, and the input reads the index 1.
+    // actual entry at that index"; the input carries the entry the same way. Until #888 a
+    // slider built inside a hidden container on jQuery 3.3 and later reported neither
+    // until it was revealed: the input was empty and onStart carried from_value null, no
+    // formatted text and both percents 0. Before 3.3 it is laid out at init, so these two
+    // rows pass on both sides of the split.
+    // Mutations caught: on 3.3 and later, calc() -> the widthless pass's
+    // `this.calcResult();` deleted, and the input is empty again; on every build,
+    // writeToInput() -> in the single type's values branch
+    // `this.$cache.input.prop("value", this.result.from_value)` writes `this.result.from`,
+    // and the input reads the index 1.
     test('a values-mode slider built in a hidden container reports its entry (note "values")', async ({ page }) => {
         await open(page, { values: ['a', 'b', 'c'], from: 1 }, { hidden: '1' });
-        const env = await readEnv(page);
-        test.fail(env.hiddenTrackMeasuresZero, '#888: a values-mode slider built in a hidden container leaves its input empty');
 
         const state = await readState(page);
         expect(state.input.value).toBe('b');
         const onStart = state.events.find((e) => e.type === 'onStart');
         expect(onStart.from_value).toBe('b');
+        expect(onStart.from_pretty).toBe('b');
+        expect(onStart.to_pretty).toBe('c');
+        expect(onStart.from_percent).toBe(50);
+        expect(onStart.to_percent).toBe(100);
     });
+
+    // The double type writes both entries into the input, joined by
+    // input_values_separator (";" by default); before #888 a double slider built hidden on
+    // jQuery 3.3 and later wrote the text "null;null" there.
+    // Mutations caught on 3.3 and later: calc() -> the widthless pass's
+    // `this.calcResult();` deleted, and the input reads "null;null"; calcResult() -> the
+    // double type's `this.result.to_value = this.options.values[this.result.to];` deleted,
+    // and it reads "b;null". On every build: writeToInput() -> the double type's values
+    // branch joins `this.result.from` and `this.result.to` instead of the entries, and the
+    // input reads "1;3".
+    test('a double values-mode slider built in a hidden container reports both entries (note "values")', async ({ page }) => {
+        await open(page, { type: 'double', values: ['a', 'b', 'c', 'd', 'e'], from: 1, to: 3 }, { hidden: '1', record_init: '1' });
+
+        const state = await readState(page);
+        expect(state.input.value).toBe('b;d');
+        for (const type of ['onStart', 'onInit']) {
+            const payload = state.events.find((e) => e.type === type);
+            expect(payload.from_value, type).toBe('b');
+            expect(payload.to_value, type).toBe('d');
+            expect(payload.from_pretty, type).toBe('b');
+            expect(payload.to_pretty, type).toBe('d');
+            expect(payload.from_percent, type).toBe(25);
+            expect(payload.to_percent, type).toBe(75);
+        }
+    });
+
+    // A slider that was drawn, then hidden, moved while hidden and shown again at the same
+    // width has to draw its handle where its value now is. The update() or reset() runs with
+    // no width, and the first tick after the reveal draws it; the width has not changed, so
+    // nothing but the pending update itself tells that tick to place the handle again (#888
+    // review: with the widthless pass ending on no target, the handle stayed where it was).
+    // Mutation caught: calc() -> the widthless pass's `this.target = "base_geometry";`
+    // becomes `this.target = null;`, and the handle keeps its old place.
+    for (const [how, fraction] of [['update()', 0.8], ['reset()', 0.1]]) {
+        test(`a slider hidden, moved by ${how} and shown again draws its handle at the new value`, async ({ page }) => {
+            await open(page, { min: 0, max: 100, from: 10 });
+            if (how === 'reset()') {
+                // reset() goes back to the configured from (10), so the handle has to stand
+                // elsewhere first.
+                await dragHandleTo(page, 'single', 0.8);
+                await expect(page.locator('#slider')).toHaveValue('80');
+            }
+
+            await page.evaluate(() => { document.getElementById('wrap').style.display = 'none'; });
+            await page.evaluate((h) => {
+                if (h === 'update()') window.__irs.slider.update({ from: 80 });
+                else window.__irs.slider.reset();
+            }, how);
+            await page.evaluate(() => { document.getElementById('wrap').style.display = ''; });
+
+            await expect(page.locator('#slider')).toHaveValue(String(Math.round(fraction * 100)));
+            await expect.poll(async () => {
+                const { centre, line, width } = await handleCentre(page);
+                return Math.abs(centre - xForFraction(line, width, fraction)) <= 1;
+            }).toBe(true);
+        });
+    }
+
+    // A slider built hidden and moved by update() or reset() before it is first shown has to
+    // draw what the same slider never hidden draws after the same call. The pair is settled
+    // once, without a width, by the call; the first draw must place it, not settle it again:
+    // a value off the step scale moves by a second settling, so a pass too many shows in the
+    // handle's place. The shapes are the ones the review of #888 found: reset() back to -77.69
+    // on a 2.5 step from -100.25, and update() to 0.18 on a 0.5 step from -0.75 (update() to
+    // -12.31 on the first shape settles to the same place twice, so it would not show it).
+    // Mutation caught: drawHandles() -> `if (this.target !== "base_geometry" ||
+    // this.coords.w_rs_old) {` becomes `if (true) {`, the first draw settles the pair again
+    // and the handle stands a little left of the twin's.
+    const SHAPES = {
+        'update()': [{ min: -0.75, max: 0.25, step: 0.5 }, { from: 0.18 }],
+        'reset()': [{ min: -100.25, max: 100.75, step: 2.5, from: -77.69 }, null]
+    };
+    for (const how of Object.keys(SHAPES)) {
+        test(`a slider built hidden and moved by ${how} before it is shown draws what the same slider never hidden draws`, async ({ page }) => {
+            // Before jQuery 3.3 a slider built hidden is drawn at 100 px at once, and showing it
+            // is a resize, which settles the pair again for any slider: that is not this case.
+            await open(page, {});
+            const env = await readEnv(page);
+            test.skip(!env.hiddenTrackMeasuresZero, 'before jQuery 3.3 a slider built hidden is drawn at once; showing it is a resize');
+
+            const [config, changes] = SHAPES[how];
+            const call = (c) => {
+                if (c) window.__irs.slider.update(c);
+                else window.__irs.slider.reset();
+            };
+            const handleLeft = () => page.evaluate(() => document.querySelector('.irs-handle.single').style.left);
+            const lastUpdate = async () => (await events(page)).filter((e) => e.type === 'onUpdate').at(-1);
+
+            // The twin, never hidden.
+            await open(page, config);
+            await page.evaluate(call, changes);
+            await page.waitForTimeout(400);
+            const twin = { left: await handleLeft(), update: await lastUpdate(), input: await page.locator('#slider').inputValue() };
+
+            // Built hidden, moved while hidden, then shown.
+            await open(page, config, { hidden: '1' });
+            await page.evaluate(call, changes);
+            await page.evaluate(() => { document.getElementById('wrap').style.display = ''; });
+            await page.waitForTimeout(400);
+
+            expect(await page.locator('#slider').inputValue()).toBe(twin.input);
+            expect((await lastUpdate()).from_percent).toBe(twin.update.from_percent);
+            expect(await handleLeft()).toBe(twin.left);
+        });
+    }
 
     // The idle tick compares the measured track against the one it last drew for, and a
     // container that changed width gets a full relayout. The handle's left is a

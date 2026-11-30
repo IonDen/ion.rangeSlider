@@ -156,6 +156,25 @@ function attachPrettifyOracles(cfg) {
 }
 
 /**
+ * What a page's slider handed onStart and onInit, whole, and the text its input holds.
+ *
+ * Every key of each payload except the two jQuery refs (input, slider) is copied by the
+ * fixture's opt-in payload recorder (`payload=1`), so a field the plugin adds later is
+ * compared without editing this function.
+ *
+ * @param {import('@playwright/test').Page} p
+ * @returns {Promise<{input: string, payloads: Array<{type: string, data: object}>}>}
+ */
+function initReport(p) {
+  return p.evaluate(() => ({
+    input: document.getElementById('slider').value,
+    payloads: window.__irs.payloads
+      .filter((e) => e.which === 1 && (e.type === 'onStart' || e.type === 'onInit'))
+      .map((e) => ({ type: e.type, data: e.data }))
+  }));
+}
+
+/**
  * Did the drag stage's press land on the OTHER handle, not the one it aimed at?
  *
  * On a pair whose handles sit on one value -- or overlap within a pixel of track -- the
@@ -208,6 +227,7 @@ for (const entry of configs.filter((c) => c.id)) {
     const extra = {
       record_init: '1',
       dom_events: '1',
+      payload: '1',
       ...(entry.extra || {}),
       ...(entry.attrs ? { attrs: JSON.stringify(entry.attrs) } : {})
     };
@@ -216,8 +236,9 @@ for (const entry of configs.filter((c) => c.id)) {
 
     // The environment the run is in, read once per test and handed to every stage: which
     // jQuery build the page loaded, and whether that build measures a hidden track as zero
-    // (../lib/env.mjs). The register needs the second to know what a slider built hidden
-    // reports at init.
+    // (../lib/env.mjs). Since #888/#897 nothing the register says depends on it (a slider
+    // built hidden reports at init what a visible one does on every build); it is still
+    // handed over, and it names the side of the jQuery 3.3 split in the cell's annotation.
     const env = await readEnv(page);
     testInfo.annotations.push({
       type: 'env',
@@ -229,18 +250,17 @@ for (const entry of configs.filter((c) => c.id)) {
     // labels rule is not checked at S0, on every jQuery build: the exemption rests on
     // that note, not on what a given build happens to draw.
     //
-    // What such a slider does at init depends on the build. jQuery 3.3 and later measure
+    // What such a slider draws at init depends on the build. jQuery 3.3 and later measure
     // its track as zero: it has no finished render yet, so its value labels still hold
     // the template's placeholder text and the from/to versus merged choice has not been
-    // made, a values-mode slider leaves its input empty (#888), and the onStart/onInit
-    // payloads carry no from_pretty or to_pretty (#897). Earlier builds measure the track
-    // as 100 px, and the slider writes its input and its callback payloads at init as a
-    // visible one does.
+    // made. Its input and its onStart/onInit payloads do not depend on the build: since
+    // #888/#897 the value work runs without a width, and the check below compares them
+    // with the same slider built visible. Earlier builds measure the track as 100 px and
+    // draw the slider at init.
     //
-    // Only the labels are carved out. An input left empty at S0 is NOT exempted: the
-    // readme's note covers the DOM the slider draws, not the value the input carries into
-    // a form, so the input rule stays armed on every build and the register, which reads
-    // `env`, decides where a filed bug accounts for what it reports.
+    // Only the labels are carved out. The input is NOT exempted: the readme's note covers
+    // the DOM the slider draws, not the value the input carries into a form, so the input
+    // rule stays armed on every build.
     const hiddenAtInit = !!(entry.extra && entry.extra.hidden === '1');
     if (hiddenAtInit) testInfo.annotations.push({ type: 'container', description: 'built hidden: the labels rule is not checked at S0' });
 
@@ -248,7 +268,11 @@ for (const entry of configs.filter((c) => c.id)) {
     // the container the slider was built in, and the input's value attribute. Both are
     // configuration in the readme's sense (it documents the hidden container under
     // onInit, and the value attribute in the input_values_separator row). A bug that only
-    // happens in a hidden container can only be recognised by the first. The second says
+    // happens in a hidden container can only be recognised by the first. No predicate reads
+    // it since #888/#897 retired the last hidden-container entries; it stays on the cfg
+    // because it is still the only record of how the entry was built, a future entry about
+    // the container would need it, and the register's unit rows use it to show that nothing
+    // claims a cell built hidden. The second says
     // where the build after destroy() (S9) reopens: a from/to placed through the value
     // attribute is read back off the input's value, which by then holds the pair reset()
     // left at S7, while one placed through the JS config or data-* is handed over again as
@@ -296,13 +320,13 @@ for (const entry of configs.filter((c) => c.id)) {
       prev = state;
     };
 
-    // The probe in ../lib/env.mjs stands in for the slider, and the register trusts its answer
-    // for every cell built hidden. So on those entries, still at S0 and before the reveal, the
-    // inner .irs the plugin measures its track on is measured the same way and the two must
-    // agree: a probe that drifted from the slider would hand the register the wrong side of the
-    // jQuery 3.3 split without a word. This is a harness check that reads the page, not a
-    // register predicate (the predicates never read the outcome), and it runs before the S0
-    // judgement so that a disagreement is the first failure the cell reports.
+    // The probe in ../lib/env.mjs stands in for the slider, and the hand-written browser specs
+    // that branch on the jQuery 3.3 split trust its answer. So on these entries, still at S0
+    // and before the reveal, the inner .irs the plugin measures its track on is measured the
+    // same way and the two must agree: a probe that drifted from the slider would put those
+    // specs on the wrong side of the split without a word. This is a harness check that reads
+    // the page, and it runs before the S0 judgement so that a disagreement is the first
+    // failure the cell reports.
     //
     // A bare '.irs' would return the OUTER container span (irs irs--<skin> js-irs-N), which
     // comes first in document order; the plugin reads its width off the inner span
@@ -321,6 +345,40 @@ for (const entry of configs.filter((c) => c.id)) {
         `S0: jQuery ${env.jquery}: the probe says a hidden track measures ${env.hiddenTrackMeasuresZero ? '0 px' : 'more than 0 px'}, `
           + `the slider's inner .irs measures ${sliderWidth} px`
       ).toBe(env.hiddenTrackMeasuresZero);
+    }
+
+    // #888, #897: a slider built inside a hidden container hands onStart and onInit, and
+    // writes into its input, exactly what the same slider built visible does. The value work
+    // does not wait for a width; only drawing does. The same configuration is built a second
+    // time on its own page in a visible container, and the two reports must be equal: every
+    // key of both payloads (not a field list, so a field added later is covered) and the
+    // input text. On jQuery before 3.3 the hidden slider is drawn at init anyway, so this
+    // holds there trivially; on 3.3 and later it is the guard against value work that waits
+    // for layout again.
+    if (hiddenAtInit) {
+      const hidden = await initReport(page);
+      const twin = await page.context().newPage();
+      try {
+        if (!oracleUsable) {
+          await twin.addInitScript((globals) => {
+            for (const name in globals) window[name] = globals[name];
+          }, DEMO_PAGE_GLOBALS);
+        }
+        const shown = { ...extra };
+        delete shown.hidden;
+        await open(twin, literal, shown);
+        const visible = await initReport(twin);
+        // Both builds must have recorded onStart and onInit at all, or two empty reports
+        // would compare equal and the check would pass without looking at anything.
+        for (const report of [hidden, visible]) {
+          expect(report.payloads.map((e) => e.type), `S0: jQuery ${env.jquery}: the payload recorder must have seen onStart and onInit`).toEqual(['onStart', 'onInit']);
+        }
+        // toStrictEqual: a key present but undefined on one side and missing on the other is
+        // a difference (a payload that lost a field must not compare equal to one that has it).
+        expect(hidden, `S0: jQuery ${env.jquery}: built hidden, the slider must report at init what it reports built visible`).toStrictEqual(visible);
+      } finally {
+        await twin.close();
+      }
     }
 
     await assertStage('S0', { changed: false });

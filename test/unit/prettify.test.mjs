@@ -211,10 +211,10 @@ test('data-prettify-grid and data-prettify-min-max resolve global functions set 
 // value itself. calc()'s single/double branches and updateFrom()/updateTo() (the
 // update()/reset() path) called `this._prettify(this.result.from)` -- prettifying
 // the index -- while the rendered bubble (drawLabels()) and options.p_values (built
-// once in validate()) always used the real value. calc()'s branches never run in
-// jsdom (w_rs is 0 -- see helpers.mjs), so these tests drive the same defect through
-// update()/updateFrom()/updateTo() instead; the calc() sites get their red evidence
-// from the browser test.
+// once in validate()) always used the real value. Since #888/#897 calcResult() is the
+// only writer of from_pretty/to_pretty, and calc()'s "base" pass runs it in jsdom too
+// (no width needed), so these update() rows now drive that one site; the drag and key
+// paths get their red evidence from the browser test.
 
 test('values mode: update() computes from_pretty from the real value, not the index (#661)', (t) => {
   const calls = [];
@@ -225,8 +225,9 @@ test('values mode: update() computes from_pretty from the real value, not the in
 
   assert.equal(slider.result.from, 2);
   assert.equal(slider.result.from_value, 20);
-  // One-line bug: updateFrom() does `this._prettify(this.result.from)`, prettifying
-  // the index (2) instead of options.values[2] (20). RED on master: 'V2'.
+  // One-line bug: calcResult()'s values branch does `this._prettify(this.result.from)`,
+  // prettifying the index (2) instead of options.values[2] (20) (updateFrom() before
+  // #888/#897). RED on master before #661: 'V2'.
   assert.equal(slider.result.from_pretty, 'V20');
   // prettify is only ever handed real entry values (1, 5, 20, 100, 1000, possibly
   // repeated across validate() runs) -- never a bare index like the 2 above.
@@ -244,8 +245,9 @@ test('values mode double: update() computes to_pretty from the real value, not t
 
   assert.equal(slider.result.to, 3);
   assert.equal(slider.result.to_value, 100);
-  // One-line bug: updateTo() does `this._prettify(this.result.to)`, prettifying the
-  // index (3) instead of options.values[3] (100). RED on master: 'V3'.
+  // One-line bug: calcResult()'s values branch does `this._prettify(this.result.to)`,
+  // prettifying the index (3) instead of options.values[3] (100) (updateTo() before
+  // #888/#897). RED on master before #661: 'V3'.
   assert.equal(slider.result.to_pretty, 'V100');
 });
 
@@ -267,9 +269,9 @@ test('values mode with string entries and prettify_all_values: from_pretty runs 
 
   slider.update({ from: 1 });
 
-  // One-line bug: updateFrom() calls _prettify(1) -- the bare numeric index -- instead
+  // One-line bug: calcResult() calls _prettify(1) -- the bare numeric index -- instead
   // of routing through options.p_values[1] (already prettified from 'banana' in
-  // validate()). RED on master: '<1>'.
+  // validate()) (updateFrom() before #888/#897). RED on master before #661: '<1>'.
   assert.equal(slider.result.from_pretty, '<banana>');
   assert.ok(!calls.includes(1), 'prettify must never see the bare numeric index 1: ' + JSON.stringify(calls));
 });
@@ -282,9 +284,9 @@ test('numeric mode: from_pretty via update() is unchanged by the values-mode fix
 
   // Green before AND after the fix -- pins that numeric mode keeps calling
   // _prettify(this.result.from) directly (no values.length branch applies).
-  // Catching mutation: swap the branches of the values.length if/else added for
-  // #661 (or delete the else) in updateFrom() -- this goes red (from_pretty becomes
-  // undefined or index-shaped instead of 'P:42').
+  // Catching mutation: swap the branches of the values.length if/else in
+  // calcResult()'s single type (updateFrom() before #888/#897) -- this goes red
+  // (from_pretty becomes undefined instead of 'P:42').
   assert.equal(slider.result.from_pretty, 'P:42');
 });
 
@@ -298,12 +300,13 @@ test('numeric mode: from_pretty via update() is unchanged by the values-mode fix
 // jsdom has no layout (helpers.mjs), so only the field TYPES are tested here; the rendered
 // label text was never wrong either way (test/browser/contract/prettify.spec.mjs).
 //
-// calc() bails with no width (w_rs stays 0), so a slider's from_pretty/to_pretty are not
-// set at construction here -- min_pretty/max_pretty are, through setMinMax(), which does
-// not need geometry. prime() (value-fields.test.mjs's pattern, its #909 section) gives the
-// slider a 600 px track and settles one draw: the first calc() to actually complete, which
-// runs the exact code calc() would run at a real onStart with real geometry. The browser
-// suite (test/browser/contract/prettify.spec.mjs) covers the literal onStart payload.
+// These rows were written while calc() returned without a width (w_rs stays 0 here) and a
+// slider's from_pretty/to_pretty were not set at construction; since #888/#897 calc()'s
+// "base" pass writes them without a width too. min_pretty/max_pretty come from setMinMax(),
+// which does not need geometry. prime() (value-fields.test.mjs's pattern, its #909 section)
+// gives the slider a 600 px track and settles one draw, the code path of a real onStart with
+// real geometry. The browser suite (test/browser/contract/prettify.spec.mjs) covers the
+// literal onStart payload.
 
 /** Give the slider a 600 px track and 16 px handles, then settle one draw. */
 function prime(slider) {
@@ -350,8 +353,8 @@ test('prettify_enabled: false: from_pretty stays a string through update() and a
   });
 
   slider.update({ from: 42 });
-  // One-line bug: updateFrom() also reads _prettify(this.result.from) -- same defect,
-  // a different call site.
+  // One-line bug: calcResult() (updateFrom() before #888/#897) handing back the number
+  // instead of _prettify()'s string -- same defect, a different call site.
   assert.equal(seen.onUpdate, '42');
   assert.equal(typeof seen.onUpdate, 'string');
 
