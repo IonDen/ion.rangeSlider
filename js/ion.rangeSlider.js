@@ -1401,9 +1401,9 @@
          * exactly where it went before:
          * - the handle does not stand at its value's own position
          *   (convertToPercent(value)): a limit or an interval clamped it
-         *   there, or the value does not survive the trip to its position
-         *   and back (a negative min with a fractional step), and there is
-         *   no point to start from;
+         *   there, and there is no point to start from (since #958 a value
+         *   a step position reports survives the trip to its position and
+         *   back, a negative min with a fractional step included);
          * - no point reports `value`: a start value off the scale, or a
          *   max that no point up to 100 reports (max off the step scale,
          *   or float noise moving the last point off 100);
@@ -2679,9 +2679,11 @@
          * Convert percent to real values
          *
          * @param percent {Number} X in percent
+         * @param no_fit {boolean=} skip the #958 fit (fitStepValue() itself
+         *   converts step positions with it)
          * @returns {Number} X in real
          */
-        convertToValue: function (percent) {
+        convertToValue: function (percent, no_fit) {
             var min = this.options.min,
                 max = this.options.max,
                 min_decimals = this.getDecimalPlaces(min),
@@ -2813,7 +2815,73 @@
                 result = this.options.max;
             }
 
+            // #958: the rounding above loses part of the value in one case
+            // only: a negative min with more decimals than the step, whose
+            // extra decimals the rounding after the shift drops. There a
+            // value converted to its position and back can come out a unit
+            // lower or higher, see fitStepValue().
+            if (abs && string && min_decimals > string && !no_fit) {
+                result = this.fitStepValue(percent, result);
+            }
+
             return result;
+        },
+
+        /**
+         * #958: the value a step position reports, for the position of that
+         * value, so a reported value survives every later recalculation.
+         *
+         * With a negative min, convertToValue() shifts the scale by -min,
+         * rounds to the step's decimals, shifts back and rounds to the
+         * step's decimals again. When min has more decimals than the step,
+         * the second rounding drops them, and when what it drops is exactly
+         * half a unit ({min: -0.395, step: 0.25}: -0.145 is reported as
+         * -0.15), converting the reported value back to its position
+         * brings the half back as an exact tie (0.245) that binary rounding
+         * settles either way: 0.24 - 0.395 reports -0.16. Every
+         * recalculation (build, update(), reset(), a resize, keys, a click,
+         * a drag through checkDiapason()) converts the value to its position
+         * and back, so the value kept moving: -0.15 to -0.16, 0.1 to 0.09,
+         * 0.08, 0.07.
+         *
+         * The step position the value belongs to is one of the three around
+         * `percent` (a reported value is never more than half a step from
+         * its position). When one of them, other than min, max and
+         * `percent` itself, reports a value that converts to exactly
+         * `percent`, that value is returned. Otherwise `value` comes back
+         * unchanged: a value no step position reports (a start value off
+         * the scale, #900) converts as it did before, and so does max when
+         * its position is a hair off 100 % (#938).
+         *
+         * @param percent {Number} the real percent being converted
+         * @param value {Number} the value convertToValue() computed for it
+         * @returns {Number} the value to report at `percent`
+         */
+        fitStepValue: function (percent, value) {
+            var p_step = this.convertToPercent(this.options.step, true),
+                m0, j, p, v;
+
+            if (!(p_step > 0)) {
+                return value;
+            }
+
+            m0 = Math.round(percent / p_step);
+
+            for (j = m0 - 1; j <= m0 + 1; j++) {
+                p = this.toFixed(j * p_step);
+
+                if (j <= 0 || p >= 100 || p === percent) {
+                    continue;
+                }
+
+                v = this.convertToValue(p, true);
+
+                if (v !== value && this.convertToPercent(v) === percent) {
+                    return v;
+                }
+            }
+
+            return value;
         },
 
         /**
@@ -3797,7 +3865,9 @@
          * resting position is convertToPercent(value), where the handle stands on that value. t is grid_num
          * capped at 50, and a unit is 100 / t percent. Positions compare with a 1e-9 tolerance, and a tick
          * naming max sits at exactly 100%. The scale is never built: the rules evaluate a few step indices
-         * next to each tick, at most 808 convertToValue() calls per build, however many steps the range holds.
+         * next to each tick, at most 808 convertToValue() calls per build, however many steps the range holds
+         * (with a negative min that has more decimals than the step, each call converts up to three step
+         * positions more, #958).
          *
          * The first rule that applies chooses the ticks:
          *   0: a zero range (min equal to max): one tick at 0% naming min.
