@@ -337,8 +337,10 @@ test('min 0.5, max 13.5, step 1, drag_interval: a pair on 3;3 moves on the first
 // These rows are green before and after the fix: the fix stays in the key path, and a press goes
 // exactly where it went before on a scale whose values sit on the points the slider moves on,
 // from a value within a quarter step of its point, from max when no point up to the end of the
-// track reports it, and where a value does not survive the trip to its position and back. Each
-// names the one-line change that reds it.
+// track reports it, and from a handle a limit off the scale clamped away from its value's own
+// position. Each names the one-line change that reds it. The last row (min -0.05, step 0.1) is
+// the exception: it pinned a scale whose values did not survive the trip to their position and
+// back, and changed with #958, which fixed that.
 
 // A drag on the issue's scale lands on the value under the pointer, 7 for a pointer at 62 %, and
 // reports it at its own position, 65 %. Bug caught: the snap applied to the drag path instead
@@ -431,20 +433,38 @@ test('min 0.5, step 1, step_from_min: the walk from 0.5 to 10.5 and back is unch
   assert.deepEqual(presses(slider, $, $input, LEFT, 11), strings([9.5, 8.5, 7.5, 6.5, 5.5, 4.5, 3.5, 2.5, 1.5, 0.5, 0.5]));
 });
 
-// A negative min with a fractional step (min -0.05, step 0.1) is a different case: a value does
-// not survive the trip to its position and back (0.2 sits at 83 %, where 0.25 is reported), so
-// the handle does not stand where its value sits and there is no point to start a press from.
-// The key path there stays the one it was, oddities included: the literals are what the
-// unchanged code gives: a drag lands on -0.05, 0.2 and 0.25 (the grid also labels 0.1, which no
-// drag reaches); the first left arrow from max stays on 0.25, the next ones stick on 0.2 and
-// never reach min. This is an older gap, not fixed here; this test pins today's result and is meant to
-// change when that gap is fixed. Bug caught: gridPercentOf() without its check that the handle
-// stands at its value's own position: once the first left press has left 0.25 at 83 %, the next
-// ones start from max again and every left press stays on 0.25.
-test('min -0.05, step 0.1: a scale whose values do not survive the trip to their position keeps its key path (#893, unchanged)', (t) => {
-  const { $, $input, slider } = open(t, { min: -0.05, max: 0.25, step: 0.1, from: -0.05 });
+// A handle a limit off the scale clamped (from_max 8.2 on min 0.5, step 1) stands at 8.2's
+// position, 77 %, and reports 8, whose own position is 75 %: gridPercentOf() leaves that press
+// where it went before #893, so the first left arrow from it stays on 8 (77 % - 10 % snaps to
+// 70 %, which reports 8) and the next ones walk 7, 6, 5. A characterization row: green before and
+// after #958, the walk is today's, and it may change with the off-scale limit work (#882). It
+// took over this check from the row below once #958 made that scale's values survive the trip.
+// Bug caught: gridPercentOf() without its check that the handle stands at its value's own
+// position (the left arrows walk 7, 6, 5, 4).
+test('min 0.5, step 1, from_max 8.2: from the clamp the first left arrow stays on 8 (#893, unchanged)', (t) => {
+  const { $, $input, slider } = open(t, Object.assign({}, ROUNDED, { from_max: 8.2, from: 8.2 }));
+  assert.equal($input.val(), '8', 'setup: the limit clamps the handle to a position that reports 8');
   slider.$cache.line.trigger('focus');
 
-  assert.deepEqual(presses(slider, $, $input, RIGHT, 3), strings([0.2, 0.25, 0.25]));
-  assert.deepEqual(presses(slider, $, $input, LEFT, 3), strings([0.25, 0.2, 0.2]));
+  assert.deepEqual(presses(slider, $, $input, RIGHT, 1), strings([8]));
+  assert.deepEqual(presses(slider, $, $input, LEFT, 4), strings([8, 7, 6, 5]));
+});
+
+// A negative min with a fractional step (min -0.05, step 0.1): the scale is -0.05, 0.1, 0.2, 0.25
+// (the values the grid labels). Until #958 a value there did not survive the trip to its position
+// and back (0.1 came back as 0.2, 0.2 as 0.25), so no drag reached 0.1, the right arrow from min
+// went 0.2, 0.25, and the left arrow from max stuck on 0.2 and never reached min; this row pinned
+// that walk as an older gap, meant to change when the gap was fixed. #958 fixed it, so the walk is
+// now one value per press both ways, as on every other scale in this file. Bug caught: the #958
+// fit in convertToValue() removed (the walk is 0.2, 0.25, 0.25 and back 0.25, 0.2, 0.2 again).
+test('min -0.05, step 0.1: a press moves one value along -0.05, 0.1, 0.2, 0.25 and back (#893, #958)', (t) => {
+  const scale = { min: -0.05, max: 0.25, step: 0.1 };
+  const { values } = dragAcross(t, scale);
+  assert.deepEqual(values, strings([-0.05, 0.1, 0.2, 0.25]), 'setup: a drag lands on the same scale');
+
+  const { $, $input, slider } = open(t, Object.assign({}, scale, { from: -0.05 }));
+  slider.$cache.line.trigger('focus');
+
+  assert.deepEqual(presses(slider, $, $input, RIGHT, 3), strings([0.1, 0.2, 0.25]));
+  assert.deepEqual(presses(slider, $, $input, LEFT, 3), strings([0.2, 0.1, -0.05]));
 });
