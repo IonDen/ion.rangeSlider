@@ -47,3 +47,29 @@ test.describe(`a value keeps its position through a recalculation (#958, ${LABEL
     expect(last.from).toBe(0.1);
   });
 });
+
+// #958: a per-handle limit far outside the value range froze the page while the slider was built.
+// fitStepValue() counted j from m0 - 1 to m0 + 1 with j++, and once the step index m0 is
+// +-Infinity or about 2^53 or more in size that loop never ends (a `to` far outside the range in
+// single type and a value range of more than 2^53 steps get there too; those two are pinned in
+// test/unit/fit-loop.test.mjs). The same two settings built in 2.6.0 in a browser give these values.
+//
+// A timeout in these rows means the build never returned (the page is stuck in the loop, so
+// `open()`, page.goto and then the wait for the fixture, cannot finish) or the machine is
+// overloaded (other tests time out in `page.goto` under load too).
+//
+// Bug this catches: the loop in fitStepValue() counting with `j++` from m0 - 1 again.
+
+test.describe(`a limit far outside the value range builds (#958, ${LABEL})`, () => {
+  test('from_min 1e17 (finite, past 2^53 steps): the slider builds and from stands on max', async ({ page }) => {
+    await open(page, { type: 'single', min: -0.05, max: 0.25, step: 0.1, from: 0, from_min: 1e17 });
+    await expect(input(page)).toHaveValue('0.25');
+    await expect(page.locator('.irs-single')).toHaveText('0.25');
+  });
+
+  test('from_max "-1e400" (-Infinity): the slider builds and from stands on min', async ({ page }) => {
+    await open(page, { min: -83.85, max: -79.85, step: 0.2, from: -83, from_max: '-1e400' });
+    await expect(input(page)).toHaveValue('-83.85');
+    await expect(page.locator('.irs-single')).toHaveText('-83.85');
+  });
+});

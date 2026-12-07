@@ -2853,13 +2853,22 @@
          * the scale, #900) converts as it did before, and so does max when
          * its position is a hair off 100 % (#938).
          *
+         * The three positions are m0 - 1, m0 and m0 + 1, visited by offset
+         * (#958). Counting j itself up never ends once m0 is +-Infinity or
+         * about 2^53 or more in size, because `j++` changes nothing there;
+         * three ways get m0 that far: a per-handle limit far outside the
+         * value range, a `to` far outside it in single type, and a
+         * value range of more than 2^53 steps (there the position can be
+         * inside the range: a start value, a click, a drag, a key or a
+         * grid tick).
+         *
          * @param percent {Number} the real percent being converted
          * @param value {Number} the value convertToValue() computed for it
          * @returns {Number} the value to report at `percent`
          */
         fitStepValue: function (percent, value) {
             var p_step = this.convertToPercent(this.options.step, true),
-                m0, j, p, v;
+                m0, offset, j, p, v;
 
             if (!(p_step > 0)) {
                 return value;
@@ -2867,7 +2876,8 @@
 
             m0 = Math.round(percent / p_step);
 
-            for (j = m0 - 1; j <= m0 + 1; j++) {
+            for (offset = -1; offset <= 1; offset++) {
+                j = m0 + offset;
                 p = this.toFixed(j * p_step);
 
                 if (j <= 0 || p >= 100 || p === percent) {
