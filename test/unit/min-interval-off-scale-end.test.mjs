@@ -260,7 +260,9 @@ test('#881 guard: a point outside the moved handle\'s own limit leaves the old c
 // 1.8, a from of 10 cannot sit 2 below any to inside its own window. fitIntervals() then puts the
 // to handle on max 10.5, and the last clamp pulls it back to 1.8, so the handles cross whatever the
 // from handle does. Against a to that is outside its own to_max the old clamp stands: 9;1.8, as
-// before. Bug caught: the helper's to_max/from_max exit dropped (the
+// before. #928 changed the setup: with to_max 1.8 alone, validate() now lowers the from handle to
+// meet the to handle (1.8;1.8), so the row adds from_min 1.9, which leaves no pair inside both
+// limits and so keeps the crossed result. Bug caught: the helper's to_max/from_max exit dropped (the
 // `next > (down ? o.to_max : o.from_max)` line removed from its exit test): 8;1.8. The
 // to_min/from_min half of that exit is kept for symmetry; no build tried reaches it.
 // validate()'s pair is read off the options here: the first draw rounds the to handle's
@@ -268,7 +270,16 @@ test('#881 guard: a point outside the moved handle\'s own limit leaves the old c
 // the input reads 9;2. Until #888/#897 jsdom showed validate()'s pair in the input because
 // calc() wrote nothing there without a width.
 test('#881 a build whose limits leave no pair keeps the old clamp: 9;1.8', (t) => {
-  assert.equal(validatedPair(t, Object.assign({}, ISSUE, { min_interval: 2, to_max: 1.8, from: 10, to: 10.5 })), '9;1.8');
+  assert.equal(validatedPair(t, Object.assign({}, ISSUE, { min_interval: 2, to_max: 1.8, from_min: 1.9, from: 10, to: 10.5 })), '9;1.8');
+});
+
+// The original input of the row above, without the from_min that keeps it out of #928's reach:
+// to_max 1.8 pulls the to handle under the from handle, validate() lowers the from handle to meet
+// it, and the pair is 1.8;1.8 where it used to be the crossed 9;1.8. Only validate()'s pair
+// is read: the first draw then rounds both handles onto the scale point 2, and that half
+// belongs to #882. Bug: the #928 block removed -- the options read 9;1.8 again.
+test('#928 the #881 input without from_min: to_max 1.8 and min_interval 2 build 1.8;1.8, not the crossed 9;1.8', (t) => {
+  assert.equal(validatedPair(t, Object.assign({}, ISSUE, { min_interval: 2, to_max: 1.8, from: 10, to: 10.5 })), '1.8;1.8');
 });
 
 // With max_interval set as well the old clamp stands, because the nearest point that holds
