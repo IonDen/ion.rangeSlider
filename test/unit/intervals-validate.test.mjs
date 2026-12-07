@@ -287,24 +287,62 @@ test('#885 a min_interval above max_interval gives way: the max_interval holds',
 });
 
 // A min_interval above max_interval (min_yields) normally leaves a min_interval violation as
-// it is, because the max_interval check overrides it anyway -- but from_min can cross the
-// handles before applyIntervals() ever runs (validate() clamps from to from_min on its own,
-// 14 here, without rechecking against to, 7), and "left as it is" would then hand the crossed
-// pair straight out. The crossed gap (7 - 14 = -7) also reads as satisfying max_interval (-7
-// is not greater than 5), so neither check would otherwise touch it. own_limits's guard now
-// also gives up on a crossed pair, so the call falls back to the whole-range pass, which
-// settles from and to inside plain min/max and uncrosses them; the closing per-handle clamp
-// then brings from back up to from_min without re-crossing to.
-// Mutations: the guard reverted to `own_limits && !min_yields` -- the own-limits pass keeps
-// the entry pair exactly as validate() handed it, from above to, and the fallback pass never
-// runs: validate() leaves 14;7, from > to; and the closing from_min clamp in applyIntervals()
-// made `if (false) {` -- validate() leaves from below from_min (calc() clamps the input back).
+// it is, because the max_interval check overrides it anyway -- but from_min can lift the from
+// handle above the to handle before applyIntervals() ever runs (14 against 7 here), and "left as
+// it is" would then hand the crossed pair straight out. Since #928 validate() settles that
+// crossing itself: the to handle meets the lifted from handle (14;14, 0 apart, which holds
+// max_interval; min_interval cannot hold on a track that ends 6 above from_min and gives way),
+// so applyIntervals() no longer meets a pair crossed by from_min alone. The guard
+// `own_limits && (!min_yields || to < from)` is kept for a pair no limit-only move can uncross
+// (from_min above to_max, a fixed handle); the row after this one pins that case. Before #928
+// this row read 14;18: the crossed pair fell back to the whole-range pass, which uncrossed it.
+// Mutation: the #928 re-order block in validate() removed -- the guard then runs as it did and
+// the pair reads 14;18 again.
 test('#885 a self-contradictory min_interval/max_interval pair never leaves the handles crossed', (t) => {
   const { slider, $input } = createSlider(t, '<input>', {
     type: 'double', min: 0, max: 20, from: 3, to: 7, from_min: 14, min_interval: 7, max_interval: 5
   });
-  assert.deepEqual(pairOf(slider, $input), { from: 14, to: 18, input: '14;18', options: [14, 18] });
+  assert.deepEqual(pairOf(slider, $input), { from: 14, to: 14, input: '14;14', options: [14, 14] });
   assert.ok(slider.result.from <= slider.result.to, 'from must not be greater than to');
+});
+
+// Characterization of the result today, which #928 leaves as it was: from_min 14 lifts from
+// above to, and to_max 9 stops the to handle from following, so validate() hands applyIntervals()
+// 14;7. The guard gives up on that crossed pair, the whole-range pass moves the to handle for the
+// interval that wins, and the closing per-handle clamps keep each handle inside its own limits:
+// 14;9, from above to, the limits winning as #894 says. The row also pins the two limits
+// themselves (from stays on from_min, to stays at or under to_max).
+// Mutations: the guard reverted to `own_limits && !min_yields` in the branch that moves the to
+// handle first -- the own-limits pass keeps the entry pair and the to handle ends on 7 (14;7); and
+// the closing from_min clamp in applyIntervals() made `if (false) {` -- the whole-range pass
+// leaves the from handle below from_min.
+test('#885 from_min above to_max with a self-contradictory interval pair: the limits win, 14;9', (t) => {
+  const { slider, $input } = createSlider(t, '<input>', {
+    type: 'double', min: 0, max: 20, from: 3, to: 7, from_min: 14, to_max: 9, min_interval: 7, max_interval: 5
+  });
+  assert.deepEqual(pairOf(slider, $input), { from: 14, to: 9, input: '14;9', options: [14, 9] });
+  assert.equal(slider.options.from, 14, 'from must stay on from_min');
+  assert.ok(slider.options.to <= 9, 'to must stay at or under to_max');
+});
+
+// Characterization of the result today, which #928 leaves as it was, on the copy of the guard that
+// runs when the call changed the from handle: update({from: 12, from_min: 19, to_max: 8}) on
+// 3;19 with min_interval 7 and max_interval 2 lifts from onto from_min 19, above the to_max of 8
+// that holds the to handle, so no ordered pair exists and the guard gives up on the crossed pair
+// (the input was found by differential search against the mutant, not derived by hand). The
+// limits win: 19;7, from above to; the row also pins the two limits themselves.
+// Mutations: that copy of the guard reverted to `own_limits && !min_yields` -- the own-limits pass
+// keeps the entry pair and the to handle ends on 5 (19;5); and the closing from_min clamp in
+// applyIntervals() made `if (false) {` -- the whole-range pass leaves the from handle below
+// from_min.
+test('#885 update({from: 12, from_min: 19, to_max: 8}) with a self-contradictory interval pair: the limits win, 19;7', (t) => {
+  const { slider, $input } = createSlider(t, '<input>', {
+    type: 'double', min: 0, max: 20, from: 3, to: 19, min_interval: 7, max_interval: 2
+  });
+  slider.update({ from: 12, from_min: 19, to_max: 8 });
+  assert.deepEqual(pairOf(slider, $input), { from: 19, to: 7, input: '19;7', options: [19, 7] });
+  assert.equal(slider.options.from, 19, 'from must stay on from_min');
+  assert.ok(slider.options.to <= 8, 'to must stay at or under to_max');
 });
 
 // A single slider has no interval. Mutation: the single-type return removed -- the to value

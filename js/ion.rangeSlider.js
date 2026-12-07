@@ -3346,6 +3346,7 @@
                 value,
                 prettify_option_name,
                 grid_num_given,
+                from_before,
                 i;
 
             if (typeof o.min === "string") o.min = +o.min;
@@ -3493,6 +3494,8 @@
                 o.step = 1;
             }
 
+            from_before = o.from;
+
             if (typeof o.from_min === "number" && o.from < o.from_min) {
                 o.from = o.from_min;
             }
@@ -3507,6 +3510,31 @@
 
             if (typeof o.to_max === "number" && o.to > o.to_max) {
                 o.to = o.to_max;
+            }
+
+            // #928: the limits above run after the from/to order check, so from_min (raises from) or
+            // to_max (lowers to) can leave from above to; from_max only lowers from and to_min only
+            // raises to, so neither can. A from that a limit raised brings to up to it; otherwise
+            // the to that to_max lowered brings from down to it, whether or not the limits moved the
+            // other handle as well. The handle that moves must land inside min..max and its own limit
+            // (to_max for to, from_min for from); the handle it meets must itself sit inside its own
+            // opposite limit (from_min for from, to_min for to), which a handle whose limits
+            // contradict each other does not. The crossed pair is left as it was only where the
+            // limits leave no ordered pair (including such a handle) or the handle that would have to
+            // move is fixed (a deliberate exclusion, as #885 never moves a fixed handle). A limit
+            // that is not a number bounds nothing, so it never blocks the move.
+            if (o.type !== "single" && o.from > o.to) {
+                if (o.from > from_before) {
+                    if (!o.to_fixed && o.from <= o.max && !(typeof o.to_max === "number" && o.from > o.to_max) &&
+                            !(typeof o.from_min === "number" && o.from < o.from_min)) {
+                        o.to = o.from;
+                    }
+                } else {
+                    if (!o.from_fixed && o.to >= o.min && !(typeof o.from_min === "number" && o.to < o.from_min) &&
+                            !(typeof o.to_min === "number" && o.to < o.to_min)) {
+                        o.from = o.to;
+                    }
+                }
             }
 
             if (r) {
@@ -3656,8 +3684,10 @@
          * when a handle's own limits leave it no window at all; only a
          * min_interval above max_interval (min_yields) is left as it is
          * instead, because the max_interval check overrides it anyway --
-         * unless that would leave the handles crossed (a from_min/from_max/
-         * to_min/to_max clamp in validate() can cross them before this runs),
+         * unless that would leave the handles crossed (validate() leaves a
+         * crossed pair only when no ordered pair fits inside the limits,
+         * including a handle whose own limits contradict each other, or when
+         * the handle that would have to move is fixed; see #928),
          * when the call gives up here too so the whole-range pass can uncross
          * them. Without own_limits every free handle has min..max, which
          * always holds the interval (validate() has lowered a wider one to
