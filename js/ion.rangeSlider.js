@@ -1406,7 +1406,15 @@
          *   back, a negative min with a fractional step included);
          * - no point reports `value`: a start value off the scale, or a
          *   max that no point up to 100 reports (max off the step scale,
-         *   or float noise moving the last point off 100);
+         *   or float noise putting the last point a hair off max's own
+         *   position; a last point past 100 is skipped). The points are
+         *   asked without the #938 return (`no_max`). On a slider that
+         *   did not report max there, a last point that is max's own
+         *   position answers what it reported before #938, the value
+         *   before max, so a press from that value still starts from that
+         *   point ({min: -0.15, max: 4.15, step: 0.1}: the left arrow from
+         *   4.1 gives 4); on such a slider max itself is reported by no
+         *   point, and a press from max starts from its own position;
          * - p_real is within a quarter step of the only point that reports
          *   `value`, so one step from it rounds to the same next point.
          *   That is every press on a scale whose values sit on the grid
@@ -1451,7 +1459,7 @@
 
                 p = this.calcWithStep(m * p_step);
 
-                if (this.convertToValue(p) === value) {
+                if (this.convertToValue(p, false, true) === value) {
                     found = p;
                     count++;
                 }
@@ -2681,9 +2689,12 @@
          * @param percent {Number} X in percent
          * @param no_fit {boolean=} skip the #958 fit (fitStepValue() itself
          *   converts step positions with it)
+         * @param no_max {boolean=} internal, for the two probes of step
+         *   positions only (fitStepValue() and gridPercentOf()): skip the
+         *   #938 return, so the position of max reads as it did before #938
          * @returns {Number} X in real
          */
-        convertToValue: function (percent, no_fit) {
+        convertToValue: function (percent, no_fit, no_max) {
             var min = this.options.min,
                 max = this.options.max,
                 min_decimals = this.getDecimalPlaces(min),
@@ -2696,6 +2707,26 @@
                 return this.options.min;
             }
             if (percent === 100) {
+                return this.options.max;
+            }
+
+            // #938: max is also reported at its own position, which is not
+            // always 100 %. That position is (max - min) divided by one
+            // percent of the value range: on {min: 0, max: 3.3}
+            // 3.3 / 0.033 evaluates to 99.99999999999999, and on
+            // {min: -0.05, max: 200.95} the division gives
+            // 100.00000000000001. Rounded to the step like any other
+            // position, it reported 3 (step 1) and 200.9 (step 0.5) for a
+            // handle on max. The comparison is exact on purpose:
+            // checkDiapason() returns convertToPercent(max) for a handle
+            // clamped to max, and calcBaseReal() divides the same way. A
+            // step position next to max can sit closer to it than any
+            // tolerance would allow. In a zero value range
+            // convertToPercent() answers 0, and 0 has already returned min
+            // above. `no_max` switches the return off for the probes in
+            // fitStepValue() and gridPercentOf(), which have to read what
+            // a step position reported before #938.
+            if (!no_max && percent === this.convertToPercent(this.options.max)) {
                 return this.options.max;
             }
 
@@ -2846,12 +2877,25 @@
          *
          * The step position the value belongs to is one of the three around
          * `percent` (a reported value is never more than half a step from
-         * its position). When one of them, other than min, max and
-         * `percent` itself, reports a value that converts to exactly
-         * `percent`, that value is returned. Otherwise `value` comes back
-         * unchanged: a value no step position reports (a start value off
-         * the scale, #900) converts as it did before, and so does max when
-         * its position is a hair off 100 % (#938).
+         * its position). When one of them, other than min, a position at
+         * or past 100 % and `percent` itself, reports a value that converts
+         * to exactly `percent`, that value is returned. Otherwise `value`
+         * comes back unchanged: a value no step position reports (a start
+         * value off the scale, #900) converts as it did before.
+         *
+         * Converting a handle's position never calls fitStepValue() with
+         * max's own position, because convertToValue() returns max there first
+         * (#938); only gridPercentOf()'s probe, which switches that return
+         * off, gets this far with it. The probe of the three positions
+         * below switches the return off as well (`no_max`) and reads each
+         * position as it reported before #938. Where max's position is
+         * itself a step position, a hair under 100 %
+         * ({min: -0.05, max: 8.55, step: 0.2}), 2.6.1
+         * reported the value before max there (8.5) and wrote it into the
+         * input at the end of the track, so that value still has to convert
+         * to itself as a start value or a limit. If the probe answered max,
+         * 8.5 would match no position, plain rounding would give 8.4, and
+         * the next conversion 8.3.
          *
          * The three positions are m0 - 1, m0 and m0 + 1, visited by offset
          * (#958). Counting j itself up never ends once m0 is +-Infinity or
@@ -2884,7 +2928,7 @@
                     continue;
                 }
 
-                v = this.convertToValue(p, true);
+                v = this.convertToValue(p, true, true);
 
                 if (v !== value && this.convertToPercent(v) === percent) {
                     return v;

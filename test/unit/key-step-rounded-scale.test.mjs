@@ -336,11 +336,10 @@ test('min 0.5, max 13.5, step 1, drag_interval: a pair on 3;3 moves on the first
 // ---- unchanged: the drag, the values on the grid, the end of the track -------------------------
 // These rows are green before and after the fix: the fix stays in the key path, and a press goes
 // exactly where it went before on a scale whose values sit on the points the slider moves on,
-// from a value within a quarter step of its point, from max when no point up to the end of the
-// track reports it, and from a handle a limit off the scale clamped away from its value's own
-// position. Each names the one-line change that reds it. The last row (min -0.05, step 0.1) is
-// the exception: it pinned a scale whose values did not survive the trip to their position and
-// back, and changed with #958, which fixed that.
+// from max when no point up to the end of the track reports it, and from a handle a limit off
+// the scale clamped away from its value's own position. Each names the one-line change that
+// reds it. The last row (min -0.05, step 0.1) is the exception: it pinned a scale whose values
+// did not survive the trip to their position and back, and changed with #958, which fixed that.
 
 // A drag on the issue's scale lands on the value under the pointer, 7 for a pointer at 62 %, and
 // reports it at its own position, 65 %. Bug caught: the snap applied to the drag path instead
@@ -402,16 +401,16 @@ test('min 0, max 28.5, step 1: from max the left arrow gives 28 (#893, unchanged
   assert.equal($input.val(), '28');
 });
 
-// A value within a quarter step of the only point that reports it starts its press from its own
-// position, as before this change. On min -1.45, max 1.95, step 0.2 the point 16 steps up stands
-// for 1.75 and reports 1.8, and a drag lands on 1.8 and then on 1.9, which the point 17 steps up
-// reports from a hair under the end of the track. From 1.8 the right arrow moves to that next
-// value, 1.9. Bug caught: gridPercentOf() without its quarter-step check (`|| (count === 1 &&
-// Math.abs(p_real - found) < p_step / 4)` deleted from its final check): the press stays on 1.8.
-test('min -1.45, max 1.95, step 0.2: from 1.8 the right arrow gives 1.9 (#893, unchanged)', (t) => {
+// On min -1.45, max 1.95, step 0.2 the point 16 steps up stands for 1.75 and reports 1.8, and a
+// drag lands on 1.8 and then on max, 1.95: the value range is 17 steps wide, so the point 17 steps
+// up is max's own position, a hair under the end of the track (99.99999999999999 %). Until #938
+// that point was rounded to the step and reported 1.9, and max could not be reached. From 1.8 the
+// right arrow moves to that next value, 1.95. Bug caught: the #938 return in convertToValue()
+// removed (the drag and the press give 1.9 after 1.8).
+test('min -1.45, max 1.95, step 0.2: from 1.8 the right arrow gives max, 1.95 (#893, #938)', (t) => {
   const scale = { min: -1.45, max: 1.95, step: 0.2 };
   const { values } = dragAcross(t, scale);
-  assert.equal(values[values.indexOf('1.8') + 1], '1.9', `setup: a drag lands on 1.9 after 1.8: ${values.join(', ')}`);
+  assert.equal(values[values.indexOf('1.8') + 1], '1.95', `setup: a drag lands on 1.95 after 1.8: ${values.join(', ')}`);
 
   const { $, $input, slider } = open(t, Object.assign({}, scale, { from: 1.8 }));
   assert.equal($input.val(), '1.8', 'setup: the slider is built on 1.8');
@@ -419,7 +418,7 @@ test('min -1.45, max 1.95, step 0.2: from 1.8 the right arrow gives 1.9 (#893, u
 
   press(slider, $, RIGHT);
 
-  assert.equal($input.val(), '1.9');
+  assert.equal($input.val(), '1.95');
 });
 
 // readme note "step_from_min": "min: 0.5 with step: 1 gives 0.5, 1.5, 2.5 and so on": the values

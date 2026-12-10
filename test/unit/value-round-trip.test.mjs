@@ -349,20 +349,23 @@ function positionsOf(slider) {
   return list;
 }
 
-// #938 (separate issue): max whose position works out a hair off 100 % (3.3 -> 99.99999999999999)
-// is not reported at that position, before and after #958; these generated settings have such a
-// max and are left out of the max check only. The count is pinned so a change shows. The pins
+// #938: the position of max is not always 100 %. It is (max - min) / ((max - min) / 100), which
+// works out a hair off 100 on some sliders (3.3 -> 99.99999999999999), and max is reported at
+// that position all the same: it comes back unchanged like every other value. (Until #938 such a
+// position was rounded to the step, and 16 of these settings reported a lower value for max.)
+// The number of settings with such a max is pinned, so the check keeps covering them. The pins
 // below (this one, the 7 long scales, the counts) depend on the settings: generated(400) plus the
 // browser matrix generator's seed-1 settings (test/browser/matrix/generate-configs.mjs), so a
 // change to either of them moves them.
-const MAX_OFF_100 = 16;
+const MAX_OFF_100 = 54;
 
 // Bugs caught: the #958 correction in convertToValue() removed (the issue's -0.15 and 0.1 and
 // the second slider's -582.73 come back a unit off, -0.15 as -0.16; on 09e27e6, 40 of the 88
 // generated settings of the same kind fail, 204 values in all: 202 of them by one unit of the
 // step's last decimal, the other two come back as min, half a unit away: {min: -155.805, max:
 // -155.78, step: 0.01} brings -155.8 back as -155.805, and {min: -93.75, max: -92.35, step: 0.1}
-// brings -93.7 back as -93.75), or applied to the max position too (the #938 settings below start reporting max).
+// brings -93.7 back as -93.75); or the #938 return in convertToValue() removed (max comes back as
+// a lower value on 16 of the settings whose max sits a hair off 100 %).
 // The second half pins what a step position reports: the fit never changes the value a step
 // position itself converts to (bug caught: fitStepValue() returning a neighbouring position's
 // value without checking that it converts back to this very position, so every step position
@@ -373,7 +376,7 @@ test('#958: every value a handle can reach comes back unchanged from its positio
   let values = 0;
   let positions = 0;
   let halfUnit = 0;
-  const maxOff = [];
+  let maxOff = 0;
   const long = [];
   const failures = [];
   const fitMoved = [];
@@ -391,12 +394,14 @@ test('#958: every value a handle can reach comes back unchanged from its positio
     const sd = String(o.step).split('.')[1];
     const md = String(o.min).split('.')[1];
     if (o.min < 0 && sd && md && md.length === sd.length + 1 && md[md.length - 1] === '5') halfUnit++;
-    for (const v of reachable(s)) {
+    // #938: max is checked like every other value, also when its position is a hair off 100 %.
+    // (reachable() ends on max except where float noise ends its count one position early, as
+    // on {min: -1.05, max: -0.75, step: 0.1}.)
+    const list = reachable(s);
+    if (list.indexOf(o.max) === -1) list.push(o.max);
+    if (s.convertToPercent(o.max) !== 100) maxOff++;
+    for (const v of list) {
       const back = s.convertToValue(s.convertToPercent(v));
-      if (v === o.max && s.convertToPercent(v) !== 100) {
-        if (back !== v) maxOff.push(`${JSON.stringify(config)}: ${v} -> ${back}`);
-        continue;
-      }
       values++;
       if (back !== v) failures.push(`${JSON.stringify(config)}: ${v} -> ${back}`);
     }
@@ -414,16 +419,17 @@ test('#958: every value a handle can reach comes back unchanged from its positio
     s.destroy();
   }
   // Non-empty guards: the property ran over the settings, the values, the step positions and
-  // the issue's kind. Actual counts when written: 528 settings, 29351 values, 28426 step positions,
-  // 88 of the issue's kind, 7 long scales, 16 max-off-100; the floors sit just under them.
+  // the issue's kind. Actual counts when written: 528 settings, 29406 values, 28426 step positions,
+  // 88 of the issue's kind, 7 long scales, 54 with max a hair off 100 %; the floors sit just under
+  // them.
   assert.ok(settings.length >= 525, `only ${settings.length} settings`);
-  assert.ok(values >= 29000, `only ${values} values`);
+  assert.ok(values >= 29400, `only ${values} values`);
   assert.ok(positions >= 28000, `only ${positions} step positions`);
   assert.ok(halfUnit >= 85, `only ${halfUnit} settings of the issue's kind`);
   assert.equal(long.length, 7, `scales left out for length: ${long.join(' ')}`);
   assert.deepEqual(failures, []);
   assert.deepEqual(fitMoved, []);
-  assert.equal(maxOff.length, MAX_OFF_100, `max off 100 %:\n${maxOff.join('\n')}`);
+  assert.equal(maxOff, MAX_OFF_100, 'settings with max a hair off 100 %');
 });
 
 // The same values through the paths, and where the handle lands. Per setting: starts on several
@@ -439,10 +445,15 @@ test('#958: every value a handle can reach comes back unchanged from its positio
 // off the position, or moves on the next recalculation); or a key press landing one position off;
 // or a click shifted by one step on the double path (an inter-handle click lands a position off).
 //
+// A setting whose max works out a hair off 100 % (#938) is counted and pinned, and gets one more
+// leg: a handle started on max reports max, at that position, and keeps it (the position is the
+// slider's own convertToPercent(max) here; its number is pinned in max-reachable.test.mjs). A
+// landing on max is asserted like any other, and so is a double's `to` at max. Bug caught: the
+// #938 return in convertToValue() removed (the start on max reports a lower value on 8 of those
+// settings).
+//
 // Left out of the landing checks, counted and pinned (every setting still gets its key walk,
 // its starts and the stability check after every leg):
-// - a setting whose max works out a hair off 100 % (#938): a landing on max is not asserted, nor
-//   is a double's `to` at max;
 // - a setting of more than 100 steps (the three long scales, {min: -616.975, max: -190.913,
 //   step: 0.25}, {min: -39.9, max: 111, step: 1} and {min: -198.53, max: 100, step: 0.5}): a
 //   pixel is no longer one position, so the drag and the clicks are not asserted;
@@ -451,7 +462,7 @@ test('#958: every value a handle can reach comes back unchanged from its positio
 // - a position whose neighbour is less than 1 % (about 6 px) away, which a pixel cannot single
 //   out (e.g. {min: -6.38, max: 143.7, step: 5}, whose last step sits 0.05 % short of max): no
 //   drag or click is aimed at it.
-// The pins (23 settings with max off 100 %, 3 long, 7 two-position, 40 crowded positions, 3 clicks
+// The pins (23 settings with max off 100 %, 3 long, 7 two-position, 40 crowded positions, 1 click
 // on a handle per build) ride on generated(160) alone, the first 160 settings of the seeded list.
 // The crowded count went from 28 to 40 because the clicks on double settings add 12 crowded
 // positions.
@@ -460,7 +471,7 @@ const PATH_MAX_OFF_100 = 23;
 const PATH_LONG = 3;
 const PATH_TWO_POSITIONS = 7;
 const PATH_CROWDED = 40;
-const PATH_ON_HANDLE = 3;
+const PATH_ON_HANDLE = 1;
 
 for (const jquery of Object.keys(JQUERY)) {
   test(`#958 (jQuery ${jquery}): a start, keys, a click and a drag land on the reachable values and keep them through a resize and update() (generated settings)`, (t) => {
@@ -483,7 +494,21 @@ for (const jquery of Object.keys(JQUERY)) {
       const flatMax = probe.slider.convertToPercent(o.max) !== 100;
       const label = JSON.stringify(config);
       const places = positionsOf(probe.slider);
-      if (flatMax) maxOff++;
+      if (flatMax) {
+        // #938: started on max, the handle reports max at max's own position, which is not 100 %
+        // here, and a resize and update() keep both.
+        maxOff++;
+        const onMax = p.build(Object.assign({}, config, double ? { from: o.min, to: o.max } : { from: o.max }));
+        const position = probe.slider.convertToPercent(o.max);
+        const read = () => {
+          const r = onMax.slider.result;
+          return double ? `${r.to} at ${r.to_percent}` : `${r.from} at ${r.from_percent}`;
+        };
+        const built = read();
+        settle(onMax);
+        checks++;
+        if (built !== `${o.max} at ${position}` || read() !== built) wrong.push(`start on max ${label}: ${built}, then ${read()}, expected ${o.max} at ${position}`);
+      }
       if (places.length > 101) long++;
 
       /** Asserts the handles' values after a leg, then that a resize and update() keep them. */
@@ -492,13 +517,14 @@ for (const jquery of Object.keys(JQUERY)) {
           const r = s.slider.result;
           checks++;
           if (from !== undefined && r.from !== from) wrong.push(`${what} ${label}: ${when} from ${r.from}, expected ${from}`);
-          if (double && to !== undefined && !(flatMax && to === o.max) && r.to !== to) wrong.push(`${what} ${label}: ${when} to ${r.to}, expected ${to}`);
+          if (double && to !== undefined && r.to !== to) wrong.push(`${what} ${label}: ${when} to ${r.to}, expected ${to}`);
         };
-        if (!(flatMax && from === o.max)) { if (lands) landings++; check('lands on'); }
+        if (lands) landings++;
+        check('lands on');
         const before = s.value();
         settle(s);
         if (s.value() !== before) wrong.push(`${what} ${label}: ${before} -> ${s.value()} after a resize and update()`);
-        if (!(flatMax && from === o.max)) check('keeps');
+        check('keeps');
       };
 
       // A handful of positions per setting (the first ones, the middle, the last but one), and
@@ -564,10 +590,11 @@ for (const jquery of Object.keys(JQUERY)) {
         }
         // A double click moves exactly one handle (which one is pinned elsewhere, see the header),
         // and the other must stay where it was. A click on the position a handle already stands on
-        // moves nothing, and both keep their values. That happens three times per build: in two
-        // settings whose max is a hair off 100 % `to` starts on the last step position, and in
-        // {min: 7.75, max: 12.3, step: 0.5} two positions report 12.3. Nothing lands there, so it
-        // is counted apart (`onHandle`, pinned) and adds no landing.
+        // moves nothing, and both keep their values. That happens once per build: in
+        // {min: 7.75, max: 12.3, step: 0.5} two positions report 12.3. (Until #938 it happened
+        // three times: in two settings whose max is a hair off 100 % `to` started on the last
+        // step position's value instead of max.) Nothing lands there, so it is counted apart
+        // (`onHandle`, pinned) and adds no landing.
         const r = clicked.slider.result;
         const moved = (r.from !== start.from) + (r.to !== start.to);
         if (moved === 0 && (places[k].value === start.from || places[k].value === start.to)) {
@@ -583,15 +610,15 @@ for (const jquery of Object.keys(JQUERY)) {
       }
     }
     // Non-empty guards: the checks ran, and the exclusions are the counted ones. Actual counts
-    // when written: 4323 checks, 1521 landings asserted; the floors sit just under them.
-    assert.ok(checks >= 4300, `only ${checks} checks`);
+    // when written: 4346 checks, 1523 landings asserted; the floors sit just under them.
+    assert.ok(checks >= 4340, `only ${checks} checks`);
     assert.ok(landings >= 1520, `only ${landings} landings asserted`);
+    assert.deepEqual(wrong, []);
     assert.equal(maxOff, PATH_MAX_OFF_100, 'settings with max off 100 %');
     assert.equal(long, PATH_LONG, 'settings of more than 100 steps');
     assert.equal(twoPositions, PATH_TWO_POSITIONS, 'settings of two step positions');
     assert.equal(crowded, PATH_CROWDED, 'positions a pointer cannot single out');
     assert.equal(onHandle, PATH_ON_HANDLE, 'clicks on a position a handle already stands on');
-    assert.deepEqual(wrong, []);
   });
 }
 
