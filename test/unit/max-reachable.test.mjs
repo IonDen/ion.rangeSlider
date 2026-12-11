@@ -1250,14 +1250,16 @@ function nearMax(p, config, standIn, below) {
     }
   }
   // The mouse pressed on the handle and released without a move, from the start value `standIn`.
-  // A press that does not move the pointer should not change a value at all: that it does is
-  // the open bug #935, on 2.6.1 and now. The leg is here so the comparison can explain what the
-  // #935 press does on these sliders, not to require it, and it is meant to change when #935
-  // is fixed.
+  // A press that does not move the pointer changes no value (#935, fixed): the leg ends where
+  // the handle stood (the stand-in or, where a build settles it, the value the build gave), and
+  // the loop below fails if a press in place moves the handle again, to the nearest step position
+  // or to max's.
   s = p.build(Object.assign({ from: standIn }, config));
   s.tick();
+  const stood = fromOf(s.slider.result);
   const there = onto(s, () => s.drag(pixelOf(s.slider.result.from_percent)));
   from(`from ${standIn}, a press on the handle without a move`, s, there);
+  out[out.length - 1].stood = stood;
   return out;
 }
 
@@ -1273,11 +1275,11 @@ function nearMax(p, config, standIn, below) {
 // from the stand-in value, from under a limit on it, after a drag to the end) is 2.6.1's, and
 // no left arrow press may raise the value.
 // The last leg is the #935 press: the mouse pressed and released on a handle built on the
-// stand-in value, without a move. Such a press should change nothing; today it takes the
-// handle to the nearest step position, on 2.6.1 as well, and where that is max's position it
-// now ends on max where 2.6.1 ended on the stand-in. The comparison explains that difference
-// with the same rule and requires none of it: no floor counts those presses, and the leg is
-// meant to change when #935 is fixed.
+// stand-in value, without a move. Such a press changes nothing (before the #935 fix it took the
+// handle to the nearest step position, and where that was max's position it ended on max where
+// 2.6.1 ended on the stand-in). Both pages keep the handle where the build put it, so the
+// comparison finds no difference there, and the loop below requires it of the plugin on its own:
+// a press in place that moves the handle again fails this test whatever BEFORE_938 does.
 // A handle sent to max itself (built on max, dragged to the end) is checked on the plugin alone:
 // max, at max's position, and so is what that position reports without the fit. The pool: the
 // named sliders, family() and sweep(), no slider twice, each with step_from_min off and on,
@@ -1333,8 +1335,8 @@ test('#938: on sliders that do not hold max in 2.6.1 only the position of max re
       for (let i = 0; i < was.length; i++) {
         points++;
         // 2.6.1 has the handle on max's position. Or a move took it there (a right arrow
-        // press or the #935 press, no limit in the way) and 2.6.1, reading the stand-in
-        // there, moved it back to the stand-in's own position.
+        // press, no limit in the way; the #935 press did before its fix) and 2.6.1, reading
+        // the stand-in there, moved it back to the stand-in's own position.
         const atMax = was[i].percent === position;
         const through = was[i].onto && !atMax;
         const press935 = /without a move/.test(was[i].what);
@@ -1345,6 +1347,10 @@ test('#938: on sliders that do not hold max in 2.6.1 only the position of max re
         if ((atMax || through) && !press935) onMax++;
         if ((atMax || through) && press935) pressedToMax++;
         if (through && !press935) keyedBack++;
+        // #935: a press without a move leaves the handle where it stood.
+        if (press935 && (is[i].value !== is[i].stood.from || is[i].percent !== is[i].stood.from_percent)) {
+          wrong.push(`  ${is[i].what}: the press moved the handle from ${is[i].stood.from} at ${is[i].stood.from_percent} to ${is[i].value} at ${is[i].percent}`);
+        }
         const value = atMax || through ? max : was[i].value;
         const percent = through ? position : was[i].percent;
         if (is[i].value !== value || is[i].percent !== percent) {
@@ -1378,12 +1384,13 @@ test('#938: on sliders that do not hold max in 2.6.1 only the position of max re
   // twice), 8,200 points compared with 2.6.1, 1,356 of them left arrow presses, 608 with the
   // handle on max (the #935 press not counted), 35 of those a right arrow press 2.6.1 took to
   // max's position and moved back. The floors keep the comparison from going empty. The #935
-  // press ends on max on 120 settings today; nothing requires that.
+  // press ended on max on 120 settings before its fix and ends on max on none now.
   assert.ok(compared >= 220, `only ${compared} settings compared`);
   assert.ok(points >= 8100, `only ${points} points compared`);
   assert.ok(leftPresses >= 1300, `only ${leftPresses} left arrow presses compared`);
   assert.ok(onMax >= 600, `only ${onMax} points with the handle on max`);
   assert.ok(keyedBack >= 30, `only ${keyedBack} right arrow presses 2.6.1 took to the position of max and moved back`);
   assert.equal(namedCompared, NAMED_LOST.length, 'the named sliders must be among those 2.6.1 does not hold max on');
+  assert.equal(pressedToMax, 0, 'a press without a move must not take a handle to max');
   assert.deepEqual(differences.slice(0, 3), [], `${differences.length} settings differ`);
 });
