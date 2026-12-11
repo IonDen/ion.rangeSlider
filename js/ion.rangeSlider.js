@@ -216,6 +216,17 @@
         // is the pageX read at that mousedown/touchstart.
         this.coincident_pending = false;
         this.coincident_pending_x = 0;
+        // #935: press_x is the pageX read at the last mousedown/touchstart
+        // that started a drag; pointer_moved turns true at the first
+        // pointermove whose pageX differs from it. Until then the press is
+        // "in place": pointerMove() calculates nothing and pointerUp() forces
+        // no redraw, so a press that never leaves its position leaves the
+        // value where it was (see pointerMove()/pointerUp()), except for a
+        // track click not drawn yet when the press arrives: pointerClick()
+        // set force_redraw, and pointerDown()'s own updateScene() consumes it
+        // with the press target, as before.
+        this.press_x = 0;
+        this.pointer_moved = false;
         // #507: like coincident_pending above, but for the keyboard path --
         // true only when pointerFocus() just armed its DEFAULT target (no
         // explicit prior click) onto a pair that is coincident right then;
@@ -1028,6 +1039,22 @@
             var x = e.pageX || e.originalEvent.touches && e.originalEvent.touches[0].pageX,
                 hit_target;
 
+            // #935: a move event that reports the press position is not
+            // movement -- the pointer has not left the handle. Calculating it
+            // would recompute the pressed handle from its own position, which
+            // can sit between two step positions (a start value, a value set
+            // by update(), a scale whose min is half a step off the grid),
+            // and the step rounding would move it to the next one. Decided by
+            // x, as the #507 resolution below is, not by an event having
+            // arrived. From the first x that differs the press is a drag for
+            // good, even if the pointer comes back to the press position.
+            if (!this.pointer_moved) {
+                if (x === this.press_x) {
+                    return;
+                }
+                this.pointer_moved = true;
+            }
+
             this.coords.x_pointer = x - this.coords.x_gap;
 
             // #507: resolve which handle a coincident-pair press actually
@@ -1079,7 +1106,41 @@
 
             this.$cache.cont.find(".state_hover").removeClass("state_hover");
 
-            this.force_redraw = true;
+            // #935: the redraw a release forces calculates the pressed handle
+            // from the pointer position (target is still set), which for a
+            // handle that never moved is its own position and can change the
+            // value. A press in place has nothing to settle, so the release
+            // forces no redraw of its own: updateScene() below draws only
+            // what is still pending (a key, a resize, a click), and onFinish
+            // still fires. target stays as pointerDown() set it, so the arrow
+            // keys move the pressed handle, and every later forced redraw
+            // (init(), a resize, pointerClick()) sets its own target first,
+            // so none can replay a stale one. A press in place also leaves
+            // nothing behind for the keys: moveByKey() round-trips p_gap (the
+            // pointer's offset inside the handle) through the pointer
+            // position, and for a handle between two step positions the
+            // leftover float noise would decide which way the key rounds, by
+            // the pixel that was pressed. p_gap is cleared whenever the
+            // release in place finds a handle target (single, from or to)
+            // and no redraw pending: that is the press's own offset
+            // (changeLevel() writes p_gap for exactly these targets), or that
+            // of a click already drawn during the hold, which no later step
+            // needs (the next arrow key adds it and calc() takes it off
+            // again). An interval press (both) writes p_gap_left and
+            // p_gap_right instead, and calc() zeroes p_gap itself; both_one
+            // (the target a track click leaves on a drag_interval slider,
+            // which the shared value label's pointerDown(null) keeps) and a
+            // click still waiting to be drawn keep the click's own offset,
+            // which calc() needs. The one case outside this is a
+            // track click not drawn yet when the press arrives: its
+            // force_redraw is consumed by pointerDown()'s own updateScene()
+            // with the press target, as before, and the release changes
+            // nothing about it.
+            if (this.pointer_moved) {
+                this.force_redraw = true;
+            } else if (!this.force_redraw && (this.target === "single" || this.target === "from" || this.target === "to")) {
+                this.coords.p_gap = 0;
+            }
 
             if (is_old_ie) {
                 $("*").prop("unselectable", false);
@@ -1163,6 +1224,9 @@
 
             this.is_active = true;
             this.dragging = true;
+            // #935: a new press starts "in place" again, whatever the last one did.
+            this.press_x = x;
+            this.pointer_moved = false;
 
             this.coords.x_gap = this.$cache.rs.offset().left;
             this.coords.x_pointer = x - this.coords.x_gap;
