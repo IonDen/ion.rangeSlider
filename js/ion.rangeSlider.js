@@ -227,6 +227,9 @@
         // with the press target, as before.
         this.press_x = 0;
         this.pointer_moved = false;
+        // #969: true when the press that started the drag was a touchstart
+        // (see settleDragWithoutHandlers()).
+        this.press_is_touch = false;
         // #507: like coincident_pending above, but for the keyboard path --
         // true only when pointerFocus() just armed its DEFAULT target (no
         // explicit prior click) onto a pair that is coincident right then;
@@ -766,6 +769,7 @@
             if (this.options.disable) {
                 this.appendDisableMask();
                 this.$cache.input[0].disabled = true;
+                this.settleDragWithoutHandlers();
             } else {
                 this.$cache.input[0].disabled = false;
                 this.removeDisableMask();
@@ -896,6 +900,58 @@
         },
 
         /**
+         * #969: ends a drag that is held, without a callback. Called by
+         * settleDragWithoutHandlers() and by destroy(). Does nothing unless
+         * is_active is set: a release that pointerUp() is handling has cleared
+         * it, and that drag's onFinish must go out. Clears p_gap (the press's
+         * offset inside the handle) and, on IE8, the "unselectable" flag that
+         * pointerDown() set on every element.
+         */
+        endDrag: function () {
+            if (!this.is_active) {
+                return;
+            }
+
+            this.is_active = false;
+            this.dragging = false;
+            this.coords.p_gap = 0;
+
+            if (is_old_ie) {
+                $("*").prop("unselectable", false);
+            }
+        },
+
+        /**
+         * #969: runs when a rebuild binds no handlers (a disabled slider, or
+         * one of the three kinds in the bindEvents() doc comment) while a drag
+         * is held. A mouse drag then ends at the release, through a listener
+         * that calls no callback; remove() unbinds it, so a later rebuild that
+         * binds the real handlers puts pointerUp() back in charge. A touch drag
+         * ends here at once: the browser sends touchmove and touchend to the
+         * element the touch started on, update() removed it, and the window
+         * never sees the lift (measured in Chromium with real touch input).
+         */
+        settleDragWithoutHandlers: function () {
+            if (!this.is_active) {
+                return;
+            }
+
+            if (this.press_is_touch) {
+                this.endDrag();
+                return;
+            }
+
+            this.$cache.win.on("mouseup.irs_" + this.plugin_count, this.endDrag.bind(this));
+
+            // IE8 hears the release on the body, and the plugin already
+            // treats leaving the body as the release (see bindEvents()).
+            if (is_old_ie) {
+                this.$cache.body.on("mouseup.irs_" + this.plugin_count, this.endDrag.bind(this));
+                this.$cache.body.on("mouseleave.irs_" + this.plugin_count, this.endDrag.bind(this));
+            }
+        },
+
+        /**
          * bind all slider events
          *
          * #896: a slider whose min and max are the same finite number (a
@@ -904,7 +960,7 @@
          * click or a key press on it is an interaction that ends, and each
          * fires onFinish.
          *
-         * Three kinds of slider bind no handler at all:
+         * Three kinds of slider bind no handler of their own:
          * - a value range that is not a number: validate() turns a min or
          *   max such as "abc" or "1,000" into NaN, and a min and max both
          *   Infinity span Infinity - Infinity, NaN as well. Such a slider
@@ -916,7 +972,9 @@
          * - a blocked slider with a zero value range: it binds no handler. Since
          *   #921 a blocked slider drops every pointer and key press itself, so
          *   the handlers it does not bind would answer nothing anyway.
-         * All three stay inert as in 2.6.0.
+         * All three stay inert as in 2.6.0, except that a mouse drag held
+         * through the rebuild gets a release listener that fires no callback
+         * (see settleDragWithoutHandlers()).
          *
          * A disabled slider never reaches this method (see append()). A
          * blocked slider with a value range does bind them, and key(),
@@ -929,6 +987,7 @@
 
             if (isNaN(range) || (range === 0 && (this.options.block ||
                     typeof this.options.min !== "number" || this.options.min !== this.options.max))) {
+                this.settleDragWithoutHandlers();
                 return;
             }
 
@@ -1227,6 +1286,7 @@
             // #935: a new press starts "in place" again, whatever the last one did.
             this.press_x = x;
             this.pointer_moved = false;
+            this.press_is_touch = e.type === "touchstart";
 
             this.coords.x_gap = this.$cache.rs.offset().left;
             this.coords.x_pointer = x - this.coords.x_gap;
@@ -4700,6 +4760,14 @@
 
             this.is_update = true;
 
+            // #969: a press on the bar of a drag_interval slider has raised
+            // min_interval to the interval's width (setTempMinInterval()).
+            // Put the slider's own setting back before the merge below, so
+            // an option given here is merged and validated against the real
+            // setting and is not overwritten at the release. A no-op when no
+            // press is held.
+            this.restoreOriginalMinInterval();
+
             this.options.from = this.result.from;
             this.options.to = this.result.to;
             this.update_check.from = this.result.from;
@@ -4762,6 +4830,9 @@
             this.$cache.input.removeData("to");
             $.data(this.input, "ionRangeSlider", null);
 
+            // #969: remove() drops the release listeners next, so the drag
+            // ends here.
+            this.endDrag();
             this.remove();
             this.input = null;
             this.options = null;
