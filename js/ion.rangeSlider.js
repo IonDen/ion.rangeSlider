@@ -221,10 +221,10 @@
         // pointermove whose pageX differs from it. Until then the press is
         // "in place": pointerMove() calculates nothing and pointerUp() forces
         // no redraw, so a press that never leaves its position leaves the
-        // value where it was (see pointerMove()/pointerUp()), except for a
-        // track click not drawn yet when the press arrives: pointerClick()
-        // set force_redraw, and pointerDown()'s own updateScene() consumes it
-        // with the press target, as before.
+        // value where it was (see pointerMove()/pointerUp()). A track click
+        // not drawn yet when the press arrives (#968) is drawn first, by
+        // pointerDown(), with the click's own target, so the press starts
+        // from the click's value and never recalculates it.
         this.press_x = 0;
         this.pointer_moved = false;
         // #969: true when the press that started the drag was a touchstart
@@ -1190,11 +1190,10 @@
             // (the target a track click leaves on a drag_interval slider,
             // which the shared value label's pointerDown(null) keeps) and a
             // click still waiting to be drawn keep the click's own offset,
-            // which calc() needs. The one case outside this is a
-            // track click not drawn yet when the press arrives: its
-            // force_redraw is consumed by pointerDown()'s own updateScene()
-            // with the press target, as before, and the release changes
-            // nothing about it.
+            // which calc() needs. A click that was still waiting to be drawn
+            // when the press arrived (#968) was drawn by pointerDown() before
+            // the press took over, so no forced redraw is pending here
+            // for it either, unless one of its callbacks threw.
             if (this.pointer_moved) {
                 this.force_redraw = true;
             } else if (!this.force_redraw && (this.target === "single" || this.target === "from" || this.target === "to")) {
@@ -1245,6 +1244,51 @@
             var x = e.pageX || e.originalEvent.touches && e.originalEvent.touches[0].pageX;
             if (e.button === 2) {
                 return;
+            }
+
+            // #968: a click on the track sets its value in pointerClick() but
+            // draws it, and fires its callbacks, on the next redraw (up to
+            // 300 ms later). A press in that gap used to put its own target
+            // on the slider and draw with it: the redraw then calculated the
+            // pressed handle from the pointer position and the press offset,
+            // and that moved the click's value in two cases. A value that
+            // sits between two step positions went through the step rounding
+            // a second time; and on a drag_interval slider a press on the
+            // merged value label (pointerDown(null) keeps the click's
+            // both_one target) centred the interval on the press position and
+            // undid the click, whatever the values. The click is finished
+            // first, as the timer would, with the target and the pointer
+            // position that pointerClick() left: updateScene() draws it and
+            // fires its callbacks, and the press then starts from the
+            // click's value like any press. Placed before the target is set
+            // and before setTempMinInterval() below, so the click is drawn as
+            // the timer draws it. The press is marked as held before the
+            // draw, as it was when these callbacks ran at the end of this
+            // method: a callback that calls update() or reset() meets a held
+            // press (#969), as for any held press, and the callbacks that
+            // follow, the release's onFinish included, are the same as
+            // before. A drag started in that corner does not work, as before.
+            // Those methods and destroy() go through remove(), which drops the
+            // container, so a different (or null) container means the
+            // elements this press went to are gone and the rest of it must
+            // not run: it ends here, and the rebuilt slider's own release
+            // handling (or #969's settling of a slider with no handlers) takes
+            // over. So does a press that is no longer held: a callback that
+            // itself sent a release has ended it.
+            if (this.is_click) {
+                var cont = this.$cache.cont;
+
+                this.is_active = true;
+                this.dragging = true;
+                this.press_x = x;
+                this.pointer_moved = false;
+                this.press_is_touch = e.type === "touchstart";
+
+                this.updateScene();
+
+                if (this.$cache.cont !== cont || !this.is_active) {
+                    return;
+                }
             }
 
             if (target === "both") {
