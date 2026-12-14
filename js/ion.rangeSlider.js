@@ -2394,6 +2394,12 @@
                 // callbacks call
                 if (changed && !this.is_resize && !this.is_update && !this.is_start && !this.is_finish) {
                     this.callOnChange();
+                    // #974: onChange may have called destroy(), which nulls options and
+                    // input. The rest of this pass (writeToInput(), onFinish) would
+                    // throw on the dead slider or act on it.
+                    if (!this.options) {
+                        return;
+                    }
                 }
                 if (this.is_key || this.is_click) {
                     this.is_key = false;
