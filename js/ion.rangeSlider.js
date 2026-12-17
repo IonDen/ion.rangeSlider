@@ -1291,6 +1291,25 @@
                 }
             }
 
+            // #973: a container width change (or the first draw of a slider
+            // built hidden) waits for the next redraw (up to 300 ms). A press
+            // arriving in that gap used to compute pointer and handle offsets
+            // against the stale width, then updateScene() below saw
+            // w_rs !== w_rs_old, overwrote this.target with "base" (which
+            // calc() cleared to null), and left the press unable to drag.
+            // Finish the pending resize draw first so geometry is current and
+            // this.target stays set to the pressed handle.
+            var w_rs = this.$cache.rs.outerWidth(false);
+            if (w_rs && w_rs !== this.coords.w_rs_old) {
+                var cont_resize = this.$cache.cont;
+
+                this.drawHandles();
+
+                if (this.$cache.cont !== cont_resize) {
+                    return;
+                }
+            }
+
             if (target === "both") {
                 this.setTempMinInterval();
             }
