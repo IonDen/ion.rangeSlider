@@ -1205,6 +1205,13 @@
             }
 
             this.updateScene();
+
+            // #974: a callback of that draw may have called destroy(), which
+            // nulls the options and the container the lines below need.
+            if (!this.options) {
+                return;
+            }
+
             this.restoreOriginalMinInterval();
 
             // callbacks call
@@ -2700,6 +2707,12 @@
             }
         },
         callOnChange: function () {
+            // #974: a page listener for the input's change or input event,
+            // fired just before this, may have called destroy().
+            if (!this.options) {
+                return;
+            }
+
             this.writeToInput();
 
             if (this.options.onChange && typeof this.options.onChange === "function") {
@@ -2711,6 +2724,12 @@
             }
         },
         callOnFinish: function () {
+            // #974: onChange, or a page listener for the input's change or
+            // input event, may have called destroy() in the same draw.
+            if (!this.options) {
+                return;
+            }
+
             this.writeToInput();
 
             if (this.options.onFinish && typeof this.options.onFinish === "function") {

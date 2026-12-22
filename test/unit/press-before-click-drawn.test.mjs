@@ -523,22 +523,25 @@ for (const jquery of Object.keys(JQUERY)) {
   // slider with no release handler of its own (a drag that never ends, the animation frame loop
   // running). update({block: true}) fires the release's onFinish as 2.6.2 does for any held press
   // (#969), while a LATE press on a blocked slider is dropped and fires nothing.
-  // "throws nothing" is pinned for the hook in onFinish only: destroy() from onChange or from a
-  // DOM change listener throws on 2.6.2 as well (the rest of drawHandles() runs on the nulled
-  // options), which is issue #974 and not part of this fix.
-  test(`#968 (jQuery ${jquery}, mouse): a click whose first onFinish calls update({disable: true}), update({block: true}) or destroy() leaves no drag armed and throws nothing`, (t) => {
+  // destroy() from the click's onChange is the last row: it threw until #974, because the rest of
+  // drawHandles() went on to callOnFinish() on the nulled options (bug caught: the guard of
+  // callOnFinish() removed). destroy-in-callback.test.mjs has the same gesture with its error, log
+  // and value; the row is here for the is_active and dragging checks below, which that file does
+  // not make.
+  test(`#968 (jQuery ${jquery}, mouse): a click whose first onFinish calls update({disable: true}), update({block: true}) or destroy(), or whose onChange calls destroy(), leaves no drag armed and throws nothing`, (t) => {
     const p = page(t, jquery);
-    for (const [name, hook, tail, usable] of [
-      ['update({disable: true})', (sl) => sl.update({ disable: true }), ['onUpdate 3;10.5'], false],
-      ['update({block: true})', (sl) => sl.update({ block: true }), ['onUpdate 3;10.5', 'onFinish 3;10.5'], false],
-      ['destroy()', (sl) => sl.destroy(), [], null]
+    for (const [name, hook, expected, usable, where] of [
+      ['update({disable: true})', (sl) => sl.update({ disable: true }), R1_CLICK.concat(['onUpdate 3;10.5']), false],
+      ['update({block: true})', (sl) => sl.update({ block: true }), R1_CLICK.concat(['onUpdate 3;10.5', 'onFinish 3;10.5']), false],
+      ['destroy()', (sl) => sl.destroy(), R1_CLICK, null],
+      ['destroy() from onChange', (sl) => sl.destroy(), ['dom change', 'dom input', 'onChange 3;10.5'], null, 'onChange']
     ]) {
-      const s = p.build(R1, hook);
+      const s = p.build(R1, hook, undefined, where);
       const sl = s.slider;
       const x = s.centre('s_single');
       s.click(120, false);
       assert.doesNotThrow(() => s.gesture('s_single', [], x), name);
-      assert.deepEqual(heard(s), R1_CLICK.concat(tail), name);
+      assert.deepEqual(heard(s), expected, name);
       assert.equal(sl.is_active, false, `${name}: no drag left armed`);
       assert.equal(sl.dragging, false, `${name}: dragging cleared`);
       if (usable === null) continue;
