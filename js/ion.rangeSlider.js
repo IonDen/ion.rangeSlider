@@ -1253,38 +1253,35 @@
                 return;
             }
 
-            // #968: a click on the track sets its value in pointerClick() but
-            // draws it, and fires its callbacks, on the next redraw (up to
-            // 300 ms later). A press in that gap used to put its own target
-            // on the slider and draw with it: the redraw then calculated the
-            // pressed handle from the pointer position and the press offset,
-            // and that moved the click's value in two cases. A value that
-            // sits between two step positions went through the step rounding
-            // a second time; and on a drag_interval slider a press on the
-            // merged value label (pointerDown(null) keeps the click's
-            // both_one target) centred the interval on the press position and
-            // undid the click, whatever the values. The click is finished
-            // first, as the timer would, with the target and the pointer
-            // position that pointerClick() left: updateScene() draws it and
-            // fires its callbacks, and the press then starts from the
-            // click's value like any press. Placed before the target is set
-            // and before setTempMinInterval() below, so the click is drawn as
-            // the timer draws it. The press is marked as held before the
-            // draw, as it was when these callbacks ran at the end of this
-            // method: a callback that calls update() or reset() meets a held
-            // press (#969), as for any held press, and the callbacks that
-            // follow, the release's onFinish included, are the same as
-            // before. A drag started in that corner does not work, as before.
-            // Those methods and destroy() go through remove(), which drops the
-            // container, so a different (or null) container means the
-            // elements this press went to are gone and the rest of it must
-            // not run: it ends here, and the rebuilt slider's own release
-            // handling (or #969's settling of a slider with no handlers) takes
-            // over. So does a press that is no longer held: a callback that
-            // itself sent a release has ended it.
-            if (this.is_click) {
+            // #968, #973: what is not drawn yet (up to 300 ms) is drawn before
+            // the press takes over, as the timer would, and the press then
+            // starts from the drawn state like any press:
+            // - a click on the track, with the target and the pointer position
+            //   that pointerClick() left. Drawn with the press's target, its
+            //   value went through the step rounding a second time, or was
+            //   undone by a press on the merged value label;
+            // - a track whose width is not the one last measured (w_rs) and last
+            //   drawn (w_rs_old): resized (drawn at the end of this method, it
+            //   cleared the press's target and no move reached a handle; calc()
+            //   may have measured it already), or built, updated or redrawn
+            //   while hidden (w_rs is 0 then, and the press had no offset).
+            // Placed before the target is set and before setTempMinInterval()
+            // below. The press is marked as held first (current_plugin too,
+            // or pointerUp() ignores the release): a callback or a change
+            // listener that calls update() or reset() meets a held press
+            // (#969) and the release still fires onFinish; a drag started in
+            // that corner does not work. Those methods and destroy() drop the
+            // container, so a different (or null) container means the elements
+            // this press went to are gone, and it ends here: the rebuilt
+            // slider's own release handling (or #969's settling of a slider
+            // with no handlers) takes over. So does a press that is no longer
+            // held: a callback that itself sent a release has ended it.
+            var width = this.$cache.rs.outerWidth(false);
+
+            if (this.is_click || width && (width !== this.coords.w_rs || width !== this.coords.w_rs_old)) {
                 var cont = this.$cache.cont;
 
+                this.current_plugin = this.plugin_count;
                 this.is_active = true;
                 this.dragging = true;
                 this.press_x = x;

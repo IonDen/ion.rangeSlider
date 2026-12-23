@@ -769,41 +769,35 @@ for (const jquery of Object.keys(JQUERY)) {
 
   // ---- a press with something else pending -----------------------------------------------------
 
-  // Characterization (green before the fix: the draw added to pointerDown() runs for a click
-  // only). Bug caught: the draw running whatever is pending (the `is_click` condition widened to
-  // `true`): a press after the container was resized and before the redraw tick would then
-  // settle the resize first, and the press that moves would drag where today it does nothing.
-  // The "does nothing" is today's behaviour and a defect of its own, issue #973 (the resize redraw
-  // takes the press target over: target is "base" and then null, so no move reaches calc()); it is
-  // pinned here only so that this fix is seen not to touch it, and it is not what the slider should do.
-  test(`#968 (jQuery ${jquery}): a press that arrives while a resize is waiting to be drawn is what it was: no drag, one onFinish`, (t) => {
+  // #973: the same gap with a resize in it, and no click: the press draws the resize first, as it
+  // draws a click, and drags (press-before-resize-drawn.test.mjs has the other parts and widths). On
+  // this scale the values sit between two step positions. Bug caught: the condition narrowed to a
+  // pending click (`if (this.is_click)`): 6, 6, 6.
+  test(`#968 (jQuery ${jquery}): a press that arrives while a resize is waiting to be drawn drags as any press does`, (t) => {
     const p = page(t, jquery);
     const s = p.build(R1);
     const x = s.centre('s_single');
     s.resize(450);
     const trace = s.gesture('s_single', [40], x);
-    assert.deepEqual(trace, ['6', '6', '6']);
-    assert.deepEqual(heard(s), ['onFinish 6;10.5']);
-    assert.equal(s.slider.target, null);
+    assert.deepEqual(trace, ['6', '7', '7']);
+    assert.deepEqual(heard(s), ['dom change', 'dom input', 'onChange 7;10.5', 'onFinish 7;10.5']);
+    assert.equal(s.slider.target, 'single');
     // The control: with no resize pending the same press drags.
     const c = p.build(R1);
     assert.deepEqual(c.gesture('s_single', [40], c.centre('s_single')), ['6', '7', '7']);
   });
 
-  // Characterization (green before the fix), same family as the resize row: a slider built with
-  // no width (inside a hidden container, jQuery 3.3 and later) and shown before its first draw
-  // keeps its first draw waiting (force_redraw set by init(), cleared by no draw), with no click
-  // involved. A press then does what it did: the first draw takes the press target over, the
-  // drag does not move. Pinned only so that this fix is seen not to touch it (a defect of its
-  // own, issue #973, see the resize row). Bug caught: the condition widened to `this.force_redraw`: the
-  // first draw would run before the press and the drag would then move the handle.
-  test(`#968 (jQuery ${jquery}): a press on a slider that was built with no width and is shown before its first draw is what it was: no drag, one onFinish`, (t) => {
+  // #973, same family: a slider built with no width (inside a hidden container, jQuery 3.3 and later)
+  // and shown before its first draw keeps that draw waiting. The press draws it first and then drags;
+  // until 2.6.3 the drag did not move. Bug caught: a slider that was never drawn left out of the
+  // condition (`width && this.coords.w_rs_old && (...)`).
+  test(`#968 (jQuery ${jquery}): a press on a slider that was built with no width and is shown before its first draw drags as any press does`, (t) => {
     const p = page(t, jquery);
     const s = p.build(R1, null, 0);
     s.resize(600);
     const trace = s.gesture('s_single', [40], pixelOf(55));
-    assert.deepEqual(trace, ['6', '6', '6']);
-    assert.deepEqual(heard(s), ['onFinish 6;10.5']);
+    assert.deepEqual(trace, ['6', '7', '7']);
+    assert.deepEqual(heard(s), ['dom change', 'dom input', 'onChange 7;10.5', 'onFinish 7;10.5']);
   });
 
   // ---- a press with no click pending -----------------------------------------------------------
