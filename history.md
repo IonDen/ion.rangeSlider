@@ -4,6 +4,13 @@
 
 # Update History
 
+### Version 2.6.4. December 24, 2026
+* A click on the track right after the slider's container changes its width now goes to the clicked position, and `onChange` fires when the value changes. The slider notices a new width on its next redraw, up to 300 ms later, and a click before that redraw was calculated with the old width. With `min: 0, max: 100, from: 30`, after a change from 600 to 400 pixels, a click at 80 % of the track used to give 53 and now gives 81, the same as a later click
+* A press on a handle, a value label or, with `drag_interval`, the interval right after such a change of width now starts a drag. The handle used to stay in place for the whole press
+* Such a click and such a press also work right after a slider in a hidden container is shown, for example when a tab or a dialog opens. A slider created there used to ignore such a click with jQuery 3.3 or newer, and went to a wrong value with older versions. With jQuery 3.3 or newer, a slider that was hidden and shown again could jump on the first pixel of a drag, from 30 to 62 on the slider above
+* `destroy()` called from `onChange`, or from a jQuery `change` or `input` listener on the input, no longer throws an error, and neither does `destroy()` from `onFinish`, which could throw at the release of a handle. The slider ends there, none of its later callbacks fire, and the input keeps the value just set. A new slider can be created on the same input inside the callback
+* Issues: #973, #974, #982
+
 ### Version 2.6.3. December 22, 2026
 * A press that follows a click on the track within 300 ms no longer changes the value the click has set. With `min: 0.5, max: 10.5, step: 1, from: 5.5`, a click at 20 % of the track gives 3, and pressing and releasing the handle right after it used to turn that into 4; it now stays on 3. The same holds for a press on a value label and, with `drag_interval`, on the interval. `onChange` and `onFinish` for the click each fire once, before the `onFinish` of the press, as in 2.6.2. A press that moves the pointer still drags the handle; on a few sliders that drag now ends one step away from where 2.6.2 ended it, on the value the same drag gives when it starts later
 * On a double type slider with `drag_interval` whose two value labels are merged into one, a press on the merged value label within 300 ms of a click on the track no longer undoes the click. With `min: 0, max: 100, step: 5, from: 40, to: 45` on a slider 300 pixels wide, a click at 10 % of the track moves the handles to 5 and 10, and that press used to put them back on 40 and 45 without firing `onChange`
