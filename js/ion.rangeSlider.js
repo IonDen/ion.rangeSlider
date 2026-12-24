@@ -1228,6 +1228,19 @@
         },
 
         /**
+         * #973, #982: whether the track has a width that is not the one last
+         * measured (w_rs) or not the one last drawn (w_rs_old). A track with
+         * no width has nothing to draw.
+         *
+         * @returns {boolean}
+         */
+        hasUndrawnWidth: function () {
+            var width = this.$cache.rs.outerWidth(false);
+
+            return !!width && (width !== this.coords.w_rs || width !== this.coords.w_rs_old);
+        },
+
+        /**
          * Mousedown or touchstart
          * only for handlers
          *
@@ -1276,9 +1289,7 @@
             // slider's own release handling (or #969's settling of a slider
             // with no handlers) takes over. So does a press that is no longer
             // held: a callback that itself sent a release has ended it.
-            var width = this.$cache.rs.outerWidth(false);
-
-            if (this.is_click || width && (width !== this.coords.w_rs || width !== this.coords.w_rs_old)) {
+            if (this.is_click || this.hasUndrawnWidth()) {
                 var cont = this.$cache.cont;
 
                 this.current_plugin = this.plugin_count;
@@ -1370,6 +1381,25 @@
             var x = e.pageX || e.originalEvent.touches && e.originalEvent.touches[0].pageX;
             if (e.button === 2) {
                 return;
+            }
+
+            // #982: a click is calculated with the width last measured, so a
+            // width that is not drawn yet (up to 300 ms) is drawn first, as
+            // the timer would, and the click then behaves like any click.
+            // Drawn after the click, the resize also held back its onChange,
+            // or, on a slider built hidden, dropped the click. Placed before
+            // the target is set, because that draw uses the target. It can
+            // run page code (a change listener, the callbacks of an earlier
+            // click or key) that calls update(), reset() or destroy(): the
+            // click then goes to the slider that stands after it, which takes
+            // no click when it is destroyed, disabled or blocked. The track's
+            // offset is read below, after that code.
+            if (this.hasUndrawnWidth()) {
+                this.updateScene();
+
+                if (!this.options || this.options.disable || this.options.block) {
+                    return;
+                }
             }
 
             this.current_plugin = this.plugin_count;
