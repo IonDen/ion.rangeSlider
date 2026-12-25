@@ -635,16 +635,17 @@ for (const jquery of Object.keys(JQUERY)) {
 
   // The hook in onChange and in a DOM change listener instead of onFinish: the same update({}) hears
   // the callbacks 2.6.2 heard, in 2.6.2's order, with 3 where 2.6.2 drew 4, and the release's
-  // onFinish. A drag in this corner stays dead, as on 2.6.2: the rebuild removed the elements the
+  // onFinish. The change row differs from 2.6.2 in one thing: the rebuild does not report the 3 a
+  // second time (#985). A drag in this corner stays dead, as on 2.6.2: the rebuild removed the elements the
   // press went to, so the moves of a press started there change nothing (3, 3, 3 here; the same
   // press after the redraw drags to 4). Bug caught: the press dropped when the click's callback
   // rebuilds the slider (the onFinish at the end goes missing), or a drag that now moves the value
   // (a change in what the rebuilt slider binds).
-  test(`#968 (jQuery ${jquery}, mouse): a click whose onChange or DOM change listener calls update({}) fires what 2.6.2 fired, with the click's 3, and a drag started there stays dead`, (t) => {
+  test(`#968 (jQuery ${jquery}, mouse): a click whose onChange or DOM change listener calls update({}) reports the click's 3 once (#985), and a drag started there stays dead`, (t) => {
     const p = page(t, jquery);
     for (const [where, moves, expected] of [
       ['onChange', [], ['dom change', 'dom input', 'onChange 3;10.5', 'onUpdate 3;10.5', 'onFinish 3;10.5', 'onFinish 3;10.5']],
-      ['change', [], ['dom change', 'onUpdate 3;10.5', 'dom change', 'dom input', 'onFinish 3;10.5', 'dom input', 'onChange 3;10.5', 'onFinish 3;10.5']],
+      ['change', [], ['dom change', 'onUpdate 3;10.5', 'onFinish 3;10.5', 'dom input', 'onChange 3;10.5', 'onFinish 3;10.5']],
       ['onFinish', [30], ['dom change', 'dom input', 'onChange 3;10.5', 'onFinish 3;10.5', 'onUpdate 3;10.5', 'onFinish 3;10.5']]
     ]) {
       const s = p.build(R1, (sl) => sl.update({}), undefined, where);

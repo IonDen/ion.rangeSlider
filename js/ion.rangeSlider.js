@@ -196,6 +196,11 @@
         this.update_tm = 0;
         this.old_from = 0;
         this.old_to = 0;
+        // #985: the pair whose change and input events are being fired right
+        // now, null at any other time and once a draw inside a listener has
+        // reported another pair. See drawHandles().
+        this.sent_from = null;
+        this.sent_to = null;
         this.old_min_interval = null;
         this.raf_id = null;
         this.dragging = false;
@@ -2456,21 +2461,39 @@
                 // exact value (the normal way most mouse/touch drags end),
                 // so onChange must be gated on an actual value delta, not
                 // just on force_redraw/is_key. Computed once here, before
-                // old_from/old_to are overwritten below, and reused for the
-                // change/input DOM-event trigger, which already made the
-                // same comparison.
-                var changed = this.old_from !== this.result.from || this.old_to !== this.result.to;
+                // old_from/old_to are overwritten below, and used for both
+                // the change/input DOM events and onChange.
+                // #985: a page listener for these events may call update(),
+                // which draws again before old_from/old_to are overwritten.
+                // A pair that is being reported already is not a change for
+                // that inner draw: it would report it again, without end.
+                var changed = (this.old_from !== this.result.from || this.old_to !== this.result.to) &&
+                    (this.sent_from !== this.result.from || this.sent_to !== this.result.to);
+                // #985: decided before the events, because the inner draw
+                // clears the flags that hold onChange back for an update()
+                // or a resize.
+                var by_user = changed && !this.is_resize && !this.is_update && !this.is_start && !this.is_finish;
 
                 if (changed && !this.is_start) {
-                    this.$cache.input.trigger("change");
-                    this.$cache.input.trigger("input");
+                    this.sent_from = this.result.from;
+                    this.sent_to = this.result.to;
+                    try {
+                        this.$cache.input.trigger("change");
+                        this.$cache.input.trigger("input");
+                    } finally {
+                        // A listener that throws must not leave the pair
+                        // marked: the next draw reports it again, unless a
+                        // draw inside an earlier listener has stored it.
+                        this.sent_from = null;
+                        this.sent_to = null;
+                    }
                 }
 
                 this.old_from = this.result.from;
                 this.old_to = this.result.to;
 
                 // callbacks call
-                if (changed && !this.is_resize && !this.is_update && !this.is_start && !this.is_finish) {
+                if (by_user) {
                     this.callOnChange();
                 }
                 if (this.is_key || this.is_click) {
