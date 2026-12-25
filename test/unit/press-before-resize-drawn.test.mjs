@@ -398,43 +398,44 @@ for (const jquery of Object.keys(JQUERY)) {
 
   // Characterization (green before the fix: the pending click draws both, #968). Bug caught: the
   // block of pointerDown() disabled (`if (false)`): the resize clears the press's target, 50 stays.
+  // The click waited when the resize was drawn, and it fires its onChange (#988; not before).
   test(`#973 (jQuery ${jquery}): a click on the track, a resize and a press before one redraw: the click counts and the press drags`, (t) => {
     const p = page(t, jquery);
     // The middle of the 600 px track is 50; 20 % of the travel further is 70.
     const early = same(p, SINGLE, { part: 's_single', moves: [1, fifth(400)], before: (s) => s.click(300) }, 'click');
     assert.deepEqual(early.trace, ['50', '50', '70', '70']);
     assert.deepEqual(early.heard, [
-      'dom change', 'dom input', 'onFinish 50;100', 'dom change', 'dom input', 'onChange 70;100', 'onFinish 70;100'
+      'dom change', 'dom input', 'onChange 50;100', 'onFinish 50;100', 'dom change', 'dom input', 'onChange 70;100', 'onFinish 70;100'
     ]);
   });
 
   // Bug caught: the condition narrowed to a pending click: the key's 31 stays for the whole drag.
+  // The key waited when the resize was drawn, and it fires its onChange (#988; not before).
   test(`#973 (jQuery ${jquery}): an arrow key, a resize and a press before one redraw: the key counts and the press drags`, (t) => {
     const p = page(t, jquery);
     const early = same(p, SINGLE, { part: 's_single', moves: [1, fifth(400)], before: (s) => s.key(RIGHT) }, 'key');
     assert.deepEqual(early.trace, ['31', '31', '51', '51']);
     assert.deepEqual(early.heard, [
-      'dom change', 'dom input', 'onFinish 31;100', 'dom change', 'dom input', 'onChange 51;100', 'onFinish 51;100'
+      'dom change', 'dom input', 'onChange 31;100', 'onFinish 31;100', 'dom change', 'dom input', 'onChange 51;100', 'onFinish 51;100'
     ]);
   });
 
-  // calc() measures the track again on every tenth call without drawing it, so an arrow key after a
-  // resize can leave the slider with the new width measured and the old one drawn. The slider stands at
-  // its maximum, where one more key to the right changes nothing: what the key itself does to a value in
-  // that state is not the subject here.
-  // Bug caught: the comparison with coords.w_rs_old removed from the condition: the drag is dead.
-  test(`#973 (jQuery ${jquery}): a resize that an arrow key has measured but not drawn, then a press before the redraw: the press drags`, (t) => {
+  // The tenth calc() call in a row measures the track by itself. An arrow key that made this call after a
+  // resize used to leave the new width measured and the old one drawn, and jumped; since #988 the key draws
+  // the resize first, and only the key itself waits for the redraw.
+  // Bug caught: the draw at the top of moveByKey() removed (the key jumps from 39 to 61).
+  test(`#973 (jQuery ${jquery}): a resize drawn by an arrow key that itself waits for the redraw, then a press: the press drags`, (t) => {
     const p = page(t, jquery);
     const before = (s) => {
       for (let i = 0; i < 9; i++) { s.key(RIGHT); s.tick(); }
       s.resize(400);
-      s.key(RIGHT);
+      s.slider.$cache.line.trigger(p.$.Event('keydown', { which: RIGHT }));
       s.heard.length = 0;
     };
-    const early = same(p, { ...SINGLE, from: 100 }, { part: 's_single', moves: [-1, -fifth(400)], before }, 'measured');
-    assert.deepEqual(early.state, { target: 'single', w_rs: 400, w_rs_old: 600 }, 'setup');
-    assert.deepEqual(early.trace, ['100', '100', '80', '80']);
-    assert.deepEqual(early.heard, ['onFinish 100;100', ...dragged('80;100')]);
+    const early = same(p, SINGLE, { part: 's_single', moves: [-1, -fifth(400)], before }, 'measured');
+    assert.deepEqual(early.trace, ['40', '40', '20', '20']);
+    assert.deepEqual(early.heard, [...dragged('40;100'), ...dragged('20;100')]);
+    assert.deepEqual(early.state, { target: 'single', w_rs: 400, w_rs_old: 400 }, 'the key has drawn the resize');
   });
 
   // ---- the resize changes the value ------------------------------------------------------------
