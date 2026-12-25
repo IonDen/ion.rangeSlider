@@ -63,7 +63,7 @@ import { INVARIANTS } from './invariants.mjs';
 // slider with. A predicate that has to say "this stage pushes the handle into its own
 // limit" can only say it from those, and reading them from the script is what keeps the
 // two from drifting apart.
-import { BAR_DRAG_FRACTION, S1_TARGET, S2_TARGET, S3_CLICK, midValue } from '../matrix/script.mjs';
+import { BAR_DRAG_FRACTION, S1_TARGET, S2_TARGET, midValue } from '../matrix/script.mjs';
 
 /** Values sit on a step grid, so only float representation noise is tolerated. */
 const EPS = 1e-9;
@@ -134,12 +134,6 @@ function valuesUnderStage(ctx) {
         if (isNum(values.to)) values.to += travel;
     }
     return values;
-}
-
-/** The value S3's track click lands on. */
-function clickedValue(cfg) {
-    const { min, max } = rangeOf(cfg);
-    return min + S3_CLICK * (max - min);
 }
 
 const isNum = (value) => typeof value === 'number' && Number.isFinite(value);
@@ -464,50 +458,6 @@ function gapBetween(from, to) {
 }
 
 /**
- * Where S3's track click aims the pair of a drag_interval slider: centred on the value the
- * click landed on.
- *
- * calc()'s "both_one" case reads the width the pair had, puts its middle on the click and
- * holds the pair inside the range by moving BOTH handles, so the width survives the range
- * edges. Only the per-handle limits are left, which is what clampSplitsThePair() asks
- * about.
- *
- * @param {{from: number, to: number}} before   the pair the stage started from
- * @param {object} cfg
- * @returns {{from: number, to: number}}
- */
-function clickCentredPair(before, cfg) {
-    const { min, max } = rangeOf(cfg);
-    const width = before.to - before.from;
-    let from = clickedValue(cfg) - width / 2;
-    if (from < min) from = min;
-    if (from + width > max) from = max - width;
-    return { from: from, to: from + width };
-}
-
-/**
- * Would the interval path's per-handle clamp change the width of the pair a whole-interval
- * move aims at?
- *
- * Each handle is clamped into its OWN from_min/from_max (to_min/to_max) window, one after
- * the other, so the width only survives a limit that holds both handles back by the same
- * amount. Usually it holds one of them and lets the other follow the pointer, which is the
- * stretch the intervals rule reports.
- *
- * @param {{from: number, to: number}} target   where the move aims the two handles
- * @param {object} cfg
- * @returns {boolean}
- */
-function clampSplitsThePair(target, cfg) {
-    const heldBack = (handle) => {
-        const lo = isNum(cfg[handle + '_min']) ? cfg[handle + '_min'] : -Infinity;
-        const hi = isNum(cfg[handle + '_max']) ? cfg[handle + '_max'] : Infinity;
-        return Math.min(Math.max(target[handle], lo), hi) - target[handle];
-    };
-    return Math.abs(heldBack('from') - heldBack('to')) > EPS;
-}
-
-/**
  * The window a handle's own limits leave it, inside the slider's range.
  *
  * readme settings table: from_min "Minimum limit for the from handle", from_max, to_min,
@@ -635,39 +585,24 @@ export const KNOWN_BUGS = [
         title: 'a whole-interval move against from_max or to_min stretches the interval instead of moving it',
         what: /moves the whole interval/,
         // n042 (edge:bar-drag-from-max) and any drag_interval entry whose from handle is
-        // within one bar drag of its from_max. The interval path clamps each handle on its
-        // own, so the trailing handle stops at the limit while the leading one keeps
-        // following the pointer.
+        // within one bar drag of its from_max. The bar drag clamps each handle on its own,
+        // so the trailing handle stops at the limit while the leading one keeps following
+        // the pointer. The track click (S3) did the same until #963 was fixed; it now stops
+        // the whole interval, so a width it changes is not excused here.
         //
-        // The track click goes down that same path -- calc()'s "both_one" centres the pair
-        // on the click and then runs the very same per-handle clamp -- so a click that
-        // carries one handle into its own limit leaves the other following the pointer and
-        // stretches the pair exactly as the bar drag does. That is this bug, not a second
-        // one, which is why both stages are read here and `what` names the half of the
-        // message the two width failures share. No matrix entry reaches it at S3: the click
-        // sits at 55 % of the range and every entry brings it a pair that centres well
-        // inside its own limits, so the S3 half stands ready rather than excusing a cell.
-        //
-        // Each stage is asked about its own move: the bar drag adds a tenth of the range to
-        // the pair the stage started from, the click re-centres that pair on the value it
-        // landed on. The bar drag only ever travels right, so the limit its trailing handle
-        // runs into is from_max, which is the one the S5 half reads; a to_max the leading
-        // handle reached first would be the same bug, and no matrix entry gets there.
+        // The bar drag adds a tenth of the range to the pair the stage started from. It only
+        // ever travels right, so the limit its trailing handle runs into is from_max, which
+        // is the one read below; a to_max the leading handle reached first would be the same
+        // bug, and no matrix entry gets there.
         matches(ctx, id) {
-            if (id !== 'intervals') return false;
-            const stage = stageOf(ctx);
-            if (stage !== 'S3' && stage !== 'S5') return false;
+            if (id !== 'intervals' || stageOf(ctx) !== 'S5') return false;
             const cfg = ctx.cfg;
             if (!isDouble(cfg) || !cfg.drag_interval || isInert(cfg)) return false;
             if (cfg.from_fixed || cfg.to_fixed) return false;   // the whole move is dropped then
             const before = valuesOf(ctx.prev);
-            if (!isNum(before.from)) return false;
-            if (stage === 'S5') {
-                if (!isNum(cfg.from_max)) return false;
-                const { min, max } = rangeOf(cfg);
-                return before.from + BAR_DRAG_FRACTION * (max - min) > cfg.from_max + EPS;
-            }
-            return isNum(before.to) && clampSplitsThePair(clickCentredPair(before, cfg), cfg);
+            if (!isNum(before.from) || !isNum(cfg.from_max)) return false;
+            const { min, max } = rangeOf(cfg);
+            return before.from + BAR_DRAG_FRACTION * (max - min) > cfg.from_max + EPS;
         }
     },
 
@@ -744,7 +679,7 @@ export const KNOWN_BUGS = [
  *
  * With a message, an entry answers only when its `what` pattern covers that message: an
  * entry that matches the configuration and rule but not the message is skipped (#879 claims
- * the intervals rule at S3 and S5 for "moves the whole interval" only, and every other
+ * the intervals rule at S5 for "moves the whole interval" only, and every other
  * intervals message there is another entry's or stays real). When two entries match and both patterns cover the message, the first in the
  * list answers: #882 and #894 both cover "passed below/above" on the limits rule, and on a
  * cell both match (m011, S1 to S5) #882, listed first, is the one reported. Without a message
