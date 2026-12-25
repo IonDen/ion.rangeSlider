@@ -322,14 +322,15 @@ for (const jquery of Object.keys(JQUERY)) {
   // click counts), and the click ended when the draw rebuilt the slider (update({}) and reset()).
   test(`#982 (jQuery ${jquery}): update(), reset() or destroy() from the change event of the settling draw: the click ends as after the redraw`, (t) => {
     const p = page(t, jquery);
-    // The late events of the outer draw follow those of the rebuild.
-    const rebuilt = (value) => [
-      'dom change', `onUpdate ${value};-0.15`, 'dom change', 'dom input', 'dom input', `onChange ${value};-0.15`
-    ];
+    // The input event of the outer draw follows the rebuild. #985: a rebuild that keeps the settled
+    // value reports nothing, one that sets another value reports it with a pair of its own, and the
+    // draw of a resize fires no onChange.
+    const rebuilt = (value) => ['dom change', `onUpdate ${value};-0.15`, 'dom input'];
+    const moved = (value) => ['dom change', `onUpdate ${value};-0.15`, 'dom change', 'dom input', 'dom input'];
     for (const [name, change, value, heard] of [
       ['update({})', (sl) => sl.update({}), '-1.15', [...rebuilt('-0.3'), ...clicked('-1.15;-0.15')]],
-      ['update({from: -0.9})', (sl) => sl.update({ from: -0.9 }), '-1.15', [...rebuilt('-0.9'), ...clicked('-1.15;-0.15')]],
-      ['reset()', (sl) => sl.reset(), '-1.15', [...rebuilt('-0.6'), ...clicked('-1.15;-0.15')]],
+      ['update({from: -0.9})', (sl) => sl.update({ from: -0.9 }), '-1.15', [...moved('-0.9'), ...clicked('-1.15;-0.15')]],
+      ['reset()', (sl) => sl.reset(), '-1.15', [...moved('-0.6'), ...clicked('-1.15;-0.15')]],
       ['destroy()', (sl) => sl.destroy(), '-0.3', DOM],
       ['update({disable: true})', (sl) => sl.update({ disable: true }), '-0.3', rebuilt('-0.3')],
       ['update({block: true})', (sl) => sl.update({ block: true }), '-0.3', rebuilt('-0.3')]

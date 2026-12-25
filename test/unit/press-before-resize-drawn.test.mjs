@@ -370,6 +370,7 @@ for (const jquery of Object.keys(JQUERY)) {
 
   // The draw inside the press fires the DOM change of the value that update() set while the slider was
   // hidden, and the page's listener calls update() again: the elements the press went to are gone.
+  // The 60 is reported once, and the draw fires no onChange: the value is update()'s own (#985).
   // Bugs caught: the container check of the block removed (the press goes on on the rebuilt slider and
   // the move changes the value); the `current_plugin` line removed (no onFinish, the press stays held).
   test(`#973 (jQuery ${jquery}): after hide, update() and show, a press whose change listener calls update() fires one onFinish and leaves nothing held`, (t) => {
@@ -386,8 +387,7 @@ for (const jquery of Object.keys(JQUERY)) {
       const trace = s.gesture('s_single', moves, s.drawnAt('s_single'));
       assert.deepEqual(trace, moves.map(() => '60').concat('60', '60'));
       assert.deepEqual(s.heard, [
-        'onUpdate 60;100', 'dom change', 'onUpdate 60;100', 'dom change', 'dom input', 'dom input',
-        'onChange 60;100', 'onFinish 60;100'
+        'onUpdate 60;100', 'dom change', 'onUpdate 60;100', 'dom input', 'onFinish 60;100'
       ]);
       assert.equal(s.slider.is_active, false, 'is_active');
       assert.equal(s.slider.dragging, false, 'dragging');
@@ -450,8 +450,10 @@ for (const jquery of Object.keys(JQUERY)) {
   });
 
   // The settling draw runs inside the press, and its change event runs page code there (so does the
-  // onFinish of an arrow key that waits for the same draw, see above). Reference: 2.6.3, as literals
-  // (after the redraw the event has fired before the press, so the late press is another gesture).
+  // onFinish of an arrow key that waits for the same draw, see above). The expected values are literals
+  // (after the redraw the event has fired before the press, so the late press is another gesture). They
+  // are what 2.6.3 fired, less two things (#985): a rebuild that keeps the settled value does not report
+  // it a second time, and the draw of a resize fires no onChange.
   // update() and reset() replace the elements the press went to: the drag moves nothing, the release
   // fires one onFinish and nothing stays held. Each slider keeps its own current_plugin; it starts at
   // 0 and gets the slider's number (plugin_count, from 0 on the page) at the first press, click or
@@ -461,15 +463,15 @@ for (const jquery of Object.keys(JQUERY)) {
   // ignored: no onFinish, is_active and dragging stay true, and that slider redraws on every frame for
   // good); the container check of the block removed (the press goes on on the rebuilt slider and the
   // move takes the value to -0.15, or, after destroy(), throws).
-  test(`#973 (jQuery ${jquery}): update(), reset() or destroy() from the change event of the settling draw ends as it did, and nothing stays held`, (t) => {
+  test(`#973 (jQuery ${jquery}): update(), reset() or destroy() from the change event of the settling draw: each value is reported once (#985), and nothing stays held`, (t) => {
     const p = page(t, jquery);
     p.build(SINGLE, 600);
-    const rebuilt = (value) => [
-      'dom change', `onUpdate ${value};-0.15`, 'dom change', 'dom input', 'dom input', `onChange ${value};-0.15`
-    ];
+    // reset() sets another value than the settled one, so it reports that value with a pair of its own.
+    const rebuilt = (value) => ['dom change', `onUpdate ${value};-0.15`, 'dom input'];
+    const moved = (value) => ['dom change', `onUpdate ${value};-0.15`, 'dom change', 'dom input', 'dom input'];
     for (const [name, hook, value, expected] of [
       ['update({})', (sl) => sl.update({}), '-0.3', rebuilt('-0.3').concat('onFinish -0.3;-0.15')],
-      ['reset()', (sl) => sl.reset(), '-0.6', rebuilt('-0.6').concat('onFinish -0.6;-0.15')],
+      ['reset()', (sl) => sl.reset(), '-0.6', moved('-0.6').concat('onFinish -0.6;-0.15')],
       // A disabled slider has no release handler, so no onFinish.
       ['update({disable: true})', (sl) => sl.update({ disable: true }), '-0.3', rebuilt('-0.3')],
       ['destroy()', (sl) => sl.destroy(), '-0.3', ['dom change', 'dom input']]
