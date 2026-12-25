@@ -1694,9 +1694,11 @@
          * checkMinInterval keeps re-widening the gap back open on every
          * pointer-move tick of that same drag; a single keyboard step has no
          * equivalent pinned window to fall back on. This computes
-         * and clamps p_from_real/p_to_real directly instead -- the same
-         * width-preserving edge shift calc()'s own "both_one" case already
-         * uses -- then feeds them straight into calc()'s shared
+         * and clamps p_from_real/p_to_real directly instead -- a
+         * width-preserving shift like the one in calc()'s "both_one" case,
+         * but only back from the upper bound of to and the lower bound of
+         * from (from_max and to_min still clamp their own handle, unlike
+         * there, #963) -- then feeds them straight into calc()'s shared
          * post-switch rendering by bypassing its target-driven derivation
          * for this one call. calc() itself is not touched, so the mouse
          * path is unaffected.
@@ -2087,13 +2089,15 @@
                         break;
                     }
 
+                    // #963: a to_max above max can put to past the track.
                     var real_x = this.convertToRealPercent(handle_x),
                         from = this.result.from_percent,
-                        to = this.result.to_percent,
+                        to = Math.min(this.result.to_percent, 100),
                         full = to - from,
                         half = full / 2,
                         new_from = real_x - half,
-                        new_to = real_x + half;
+                        new_to = real_x + half,
+                        limit_shift, from_can_drop, to_can_rise;
 
                     if (new_from < 0) {
                         new_from = 0;
@@ -2105,13 +2109,47 @@
                         new_from = new_to - full;
                     }
 
-                    this.coords.p_from_real = this.calcWithStep(new_from);
-                    this.coords.p_from_real = this.checkDiapason(this.coords.p_from_real, this.options.from_min, this.options.from_max);
-                    this.coords.p_from_fake = this.convertToFakePercent(this.coords.p_from_real);
+                    new_from = this.calcWithStep(new_from);
+                    new_to = this.calcWithStep(new_to);
 
-                    this.coords.p_to_real = this.calcWithStep(new_to);
-                    this.coords.p_to_real = this.checkDiapason(this.coords.p_to_real, this.options.to_min, this.options.to_max);
-                    this.coords.p_to_fake = this.convertToFakePercent(this.coords.p_to_real);
+                    // #963: a limit stops the interval as a whole. Holding
+                    // each handle on its own would leave a pair of another
+                    // width in result, and the next calc() starts from it.
+                    // The shift comes after the rounding: rounding a pair
+                    // that stands on a limit between two steps would change
+                    // its width in the same way. A pair that a limit stops
+                    // also gets its full width back first: halfway between
+                    // two steps the handles can round to different sides.
+                    limit_shift = this.getLimitShift(new_from, new_to);
+                    if (limit_shift) {
+                        new_to = new_from + full;
+                        limit_shift = this.getLimitShift(new_from, new_to);
+                    }
+                    new_from = this.checkDiapason(new_from + limit_shift, this.options.from_min, this.options.from_max);
+                    new_to = this.checkDiapason(new_to + limit_shift, this.options.to_min, this.options.to_max);
+
+                    // #963: from can still be above to: checkDiapason() rounds
+                    // to a value, and a to_max below min holds to at the
+                    // start of the track. from then comes down to to, or,
+                    // where from_min forbids it, to comes up to from, and
+                    // neither leaves the track. Where to_max forbids that as
+                    // well, the limits contradict each other and there is no
+                    // order to restore.
+                    if (new_from > new_to) {
+                        from_can_drop = !(typeof this.options.from_min === "number" && new_to < this.convertToPercent(this.options.from_min));
+                        to_can_rise = !(typeof this.options.to_max === "number" && new_from > this.convertToPercent(this.options.to_max));
+
+                        if (from_can_drop) {
+                            new_from = Math.max(new_to, 0);
+                        } else if (to_can_rise) {
+                            new_to = Math.min(new_from, 100);
+                        }
+                    }
+
+                    this.coords.p_from_real = new_from;
+                    this.coords.p_from_fake = this.convertToFakePercent(new_from);
+                    this.coords.p_to_real = new_to;
+                    this.coords.p_to_fake = this.convertToFakePercent(new_to);
 
                     break;
             }
@@ -2130,6 +2168,57 @@
             this.calcLabels();
         },
 
+
+        /**
+         * #963: how far the whole interval has to move so that both handles
+         * are inside from_min/from_max and to_min/to_max. The lower limits
+         * come last, so they win when no single move meets them all.
+         *
+         * A to_min above max, which update() can leave behind, holds to at
+         * the end of the track. It must not take from there as well.
+         *
+         * The gaps are compared with < and >, not Math.min()/Math.max(): a
+         * limit that is NaN must limit nothing, as in checkDiapason().
+         *
+         * @param p_from {Number} the from handle's place in real percent
+         * @param p_to {Number} the to handle's place in real percent
+         * @returns {Number} signed real percent, 0 when no limit is passed
+         */
+        getLimitShift: function (p_from, p_to) {
+            var o = this.options,
+                shift = 0,
+                gap;
+
+            if (typeof o.from_max === "number") {
+                gap = this.convertToPercent(o.from_max) - p_from;
+                if (gap < shift) {
+                    shift = gap;
+                }
+            }
+
+            if (typeof o.to_max === "number") {
+                gap = this.convertToPercent(o.to_max) - p_to;
+                if (gap < shift) {
+                    shift = gap;
+                }
+            }
+
+            if (typeof o.from_min === "number") {
+                gap = this.convertToPercent(o.from_min) - p_from;
+                if (gap > shift) {
+                    shift = gap;
+                }
+            }
+
+            if (typeof o.to_min === "number") {
+                gap = Math.min(this.convertToPercent(o.to_min), 100) - p_to;
+                if (gap > shift) {
+                    shift = gap;
+                }
+            }
+
+            return shift;
+        },
 
         /**
          * The "base" pass's positions in real percent (0-100 over the value

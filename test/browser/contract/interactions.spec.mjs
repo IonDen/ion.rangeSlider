@@ -284,7 +284,7 @@ test.describe(`interactions (${LABEL})`, () => {
     // does not say where it lands. Characterization: the interval keeps its width and is
     // centred on the clicked value, and at either end of the range it stops against that end
     // with its width intact. These rows keep the two handles apart; the #898 rows after them
-    // put them on one value first, and no row puts them near a per-handle limit (#879).
+    // put them on one value first, and interval-click-limits.spec.mjs has the limits (#963).
     // Mutation caught: calc() -> `case "both_one"`, `half = full / 2` becomes `half = full`,
     // and the 20-wide interval comes out 40 wide, "60;100" (the redraw that follows the
     // click runs the same centring once more on the widened pair, which then meets max).

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { KNOWN_BUGS, judgeStage, matchKnownBug } from '../browser/lib/known-bugs.mjs';
 import { INVARIANTS } from '../browser/lib/invariants.mjs';
-import { BAR_DRAG_FRACTION, S1_TARGET, S2_TARGET, S3_CLICK } from '../browser/matrix/script.mjs';
+import { BAR_DRAG_FRACTION, S1_TARGET, S2_TARGET } from '../browser/matrix/script.mjs';
 
 // #877: the known-bug register. Every entry below is fed the minimal configuration from
 // its issue -- the one the matrix reproduces the bug with -- and a neighbouring
@@ -126,8 +126,8 @@ test('a plain healthy slider matches no entry at any stage', () => {
 // ------------------------------------------------------------------ the script
 
 // Half of what a predicate knows comes from the script matrix.spec.mjs drives the slider
-// with: #882 asks whether a drag stage drove a handle INTO its own limit, #879 where the
-// track click lands and how far the bar drag carries the handles. Those numbers live in
+// with: #882 asks whether a drag stage drove a handle INTO its own limit, #879 how far the
+// bar drag carries the handles. Those numbers live in
 // test/browser/matrix/script.mjs, which the spec and the known-bug list both read, and the
 // fractions below are taken from there rather than typed out -- so this test moves with the
 // script and fails when the list stops moving with it.
@@ -150,13 +150,6 @@ test('the register predicates aim where the script aims', () => {
     const s2 = { prev: prevOf(300, 700), expectations: { changed: true, handle: 'to' } };
     assert.equal(hit({ ...track, to_max: at(S2_TARGET) - 4 }, 'S2', 'limits', s2), 882);
     assert.equal(hit({ ...track, to_max: at(S2_TARGET) + 6 }, 'S2', 'limits', s2), null);
-
-    // S3 clicks the track and, with drag_interval, the pair of 500 to 700 centres on the
-    // click, so its from handle is asked for the click less one hundred. A from_max ten below
-    // that is crossed (#879); one ten above it is not.
-    const click = { prev: prevOf(500, 700), expectations: { click: true, changed: true } };
-    assert.equal(hit({ ...track, drag_interval: true, from_max: at(S3_CLICK) - 110 }, 'S3', 'intervals', click), 879);
-    assert.equal(hit({ ...track, drag_interval: true, from_max: at(S3_CLICK) - 90 }, 'S3', 'intervals', click), null);
 
     // S5 carries the pair one bar drag to the right, so a from_max inside that travel is
     // reached (#879) and one beyond it is not.
@@ -424,36 +417,17 @@ test('#879 matches a bar drag that reaches from_max, not one that stops short', 
     assert.equal(hit(cfg, 'S2', 'intervals', { prev: prevOf(310, 710) }), null, 'a handle drag moves one handle and owes no width');
 });
 
-// The track click takes the same interval path: calc() centres the pair on the click and
-// then clamps each handle into its own limits, so a click that carries one handle into
-// from_max leaves the other following the pointer. Same bug, same register entry -- which
-// is what the widened message pattern is for, since the two stages word their failure
-// differently ("a bar drag ..." and "a track click with drag_interval ...").
-// Bug caught: a pattern still tied to the bar drag, which leaves the click's stretch
-// unexplained and the matrix red on a bug that is already filed; and a predicate that claims
-// the click stage without asking whether the clamp splits the pair, which excuses every
-// drag_interval cell at S3 and retires the entry on the first one that is healthy.
-test('#879 answers the track click that stretches the pair, and leaves an untouched pair alone', () => {
-    // n042's option set. Its own pair at S3 -- 300 to 800, five hundred wide -- is already
-    // centred on the click at 55 % of the range, so the click moves nothing there; the
-    // matrix run bears the rest out, with #879 annotating n042's bar drag and nothing else.
+// The track click moves the interval too, and until #963 was fixed a limit stretched it the
+// same way, so the entry answered both stages. A click that changes the width is a new bug now.
+// Bugs caught: an entry that still claims S3, which would annotate that bug away; and one tied
+// to more than the width message, which would excuse the interval-limit failures of the same rule.
+test('#879 answers the bar drag that stretches the pair, and no longer the track click', () => {
+    // n042's option set, with a pair that a click at 55 % of the range takes past from_max.
     const n042 = { type: 'double', min: 0, max: 1000, step: 5, from: 300, to: 800, drag_interval: true, from_max: 400 };
     const stretch = 'intervals: a track click with drag_interval moves the whole interval, so its width is unchanged (expected 200, got 250) after S3';
     const narrowPair = { prev: prevOf(500, 700), expectations: { click: true, changed: true } };
-    assert.equal(answers(n042, 'S3', 'intervals', stretch, narrowPair), 879, 'centred on 550 the from handle is asked for 450, past its from_max');
-    assert.equal(hit(n042, 'S3', 'intervals', { prev: prevOf(300, 800), expectations: { click: true, changed: true } }), null, 'the pair the entry itself brings to the click centres inside its limits');
+    assert.equal(answers(n042, 'S3', 'intervals', stretch, narrowPair), null, 'the click stops the whole interval at from_max (#963)');
 
-    // The same click with no limit to run into clamps nothing and keeps the width.
-    const noLimit = { ...n042, from_max: undefined };
-    assert.equal(answers(noLimit, 'S3', 'intervals', stretch, narrowPair), null);
-
-    // A limit that holds BOTH handles back by the same amount moves the pair as a unit, so
-    // the width survives and there is nothing to excuse.
-    const bothHeld = { ...n042, from_max: 440, to_max: 640 };
-    assert.equal(hit(bothHeld, 'S3', 'intervals', narrowPair), null);
-
-    // The bar drag's own wording is still answered, and the widened pattern still leaves
-    // the interval-limit failures of the same rule to the entries filed for them.
     const barDrag = 'intervals: a bar drag moves the whole interval, so its width is unchanged (expected 500, got 600) after S5';
     assert.equal(answers(n042, 'S5', 'intervals', barDrag, { prev: prevOf(310, 710) }), 879);
     assert.equal(answers({ ...n042, min_interval: 100 }, 'S5', 'intervals', 'intervals: the handles closed past min_interval (expected ">= 100", got 40) after S5', { prev: prevOf(310, 710) }), null);
