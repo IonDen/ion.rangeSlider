@@ -255,24 +255,35 @@ for (const jquery of Object.keys(JQUERY)) {
 
   // ---- something else waits for the same redraw ------------------------------------------------
 
-  // calc() measures the track again on every tenth call without drawing it, so an arrow key after a
-  // resize can leave the slider with the new width measured and the old one drawn. The slider stands at
-  // its maximum, where one more key to the right changes nothing.
-  // Bug caught: the comparison with coords.w_rs_old removed (no onChange).
-  test(`#982 (jQuery ${jquery}): a resize that an arrow key has measured but not drawn, then a click: the click is what it is after the redraw`, (t) => {
+  // An arrow key, a resize, a second arrow key and a click, with no redraw in between. The second key draws
+  // the resize (#988), and the first key with it. The click then takes the place of the second key, which
+  // still waits, as it does with no resize at all (the first row). The nine keys before make the second key
+  // the tenth calculation in a row, the one that measures the track by itself: it used to leave the new
+  // width measured and the old one drawn.
+  // Bug caught: the draw at the top of moveByKey() removed (the second key is calculated on another width
+  // than the one drawn, and the events of the first key report its value).
+  test(`#982 (jQuery ${jquery}): an arrow key that waits, a resize, a second arrow key, then a click: the click is calculated on the new width`, (t) => {
     const p = page(t, jquery);
-    const before = (s) => {
-      for (let i = 0; i < 9; i++) { s.key(RIGHT); s.tick(); }
-      s.resize(400);
+    for (const [to, value, heard] of [
+      [600, '81', clicked('81;100')], [400, '82', [...clicked('39;100'), ...clicked('82;100')]]
+    ]) {
+      const s = p.build(SINGLE, 600);
+      for (let i = 0; i < 8; i++) { s.key(RIGHT); s.tick(); }
+      assert.equal(s.value(), '38', 'setup');
+      s.heard.length = 0;
       s.key(RIGHT);
-    };
-    expectAsLate(p, { ...SINGLE, from: 100 }, { at: 0.8, before, state: { target: 'single', w_rs: 400, w_rs_old: 600 } }, '82',
-      ['onFinish 100;100', ...clicked('82;100')], 'measured');
+      s.resize(to);
+      s.slider.$cache.line.trigger(p.$.Event('keydown', { which: RIGHT }));
+      s.click(0.8 * to);
+      s.tick();
+      assert.equal(s.value(), value, `${to} px`);
+      assert.deepEqual(s.heard, heard, `${to} px`);
+    }
   });
 
-  // The late reference: the redraw takes the first click (without onChange, it is drawn with the resize)
-  // and the second click is one of its own. Before the fix the second click replaced the first and was
-  // calculated with the old width (12 here).
+  // The late reference: the redraw takes the first click (with its onChange, since #988 also when it is
+  // drawn with the resize) and the second click is one of its own. Before the fix the second click
+  // replaced the first and was calculated with the old width (12 here).
   // Bug caught: the draw left out while a click waits (`!this.is_click && width && (...)`).
   test(`#982 (jQuery ${jquery}): a click, a resize and a second click before one redraw: both clicks count, as after the redraw`, (t) => {
     const p = page(t, jquery);
@@ -284,7 +295,7 @@ for (const jquery of Object.keys(JQUERY)) {
       ['drag_interval', INTERVAL, 'both_one', '66;96', '3;33']
     ]) {
       expectAsLate(p, config, { ...row, state: { target, w_rs: 600, w_rs_old: 600 } }, value,
-        [...DOM, `onFinish ${first}`, ...clicked(pair(value))], name);
+        [...clicked(first), ...clicked(pair(value))], name);
     }
   });
 
@@ -294,7 +305,8 @@ for (const jquery of Object.keys(JQUERY)) {
   test(`#982 (jQuery ${jquery}): update(), reset() or destroy() from the onFinish of a click that waits, then a second click: as after the redraw`, (t) => {
     const p = page(t, jquery);
     const row = { at: 0.2, before: (s) => s.click(480), state: { target: 'single', w_rs: 600, w_rs_old: 600 } };
-    const first = [...DOM, 'onFinish 81;100'];
+    // The click waited when the resize was drawn, and it fires its onChange (#988; not before).
+    const first = clicked('81;100');
     for (const [name, onFinish, value, heard] of [
       ['update({})', (sl) => sl.update({}), '18', [...first, 'onUpdate 81;100', ...clicked('18;100')]],
       ['reset()', (sl) => sl.reset(), '18', [...first, 'onUpdate 30;100', ...DOM, ...clicked('18;100')]],
@@ -351,12 +363,13 @@ for (const jquery of Object.keys(JQUERY)) {
   // ---- no draw ---------------------------------------------------------------------------------
 
   // Characterization (green before the fix): with no width there is nothing to draw, and the click is
-  // calculated on the last drawn width. Reference: 2.6.3, as literals.
+  // calculated on the last drawn width. Reference: 2.6.3, as literals, except that the click fires its
+  // onChange also when the slider is shown at another width (#988; not before).
   // Bug caught: `width &&` removed from the condition: drawHandles() writes the width 0 into coords.w_rs,
   // and the click is ignored when the slider is shown at another width.
   test(`#982 (jQuery ${jquery}): a click while the track has no width counts as before when the slider is shown`, (t) => {
     const p = page(t, jquery);
-    for (const [to, heard] of [[600, clicked('81;100')], [400, [...DOM, 'onFinish 81;100']]]) {
+    for (const [to, heard] of [[600, clicked('81;100')], [400, clicked('81;100')]]) {
       const s = p.build(SINGLE, 600);
       s.resize(0);
       assert.deepEqual(s.state(), { target: null, w_rs: 600, w_rs_old: 600 }, 'setup');

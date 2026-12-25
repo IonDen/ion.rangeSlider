@@ -222,11 +222,14 @@
         this.coincident_pending = false;
         this.coincident_pending_x = 0;
         // #935: press_x is the pageX read at the last mousedown/touchstart
-        // that started a drag; pointer_moved turns true at the first
-        // pointermove whose pageX differs from it. Until then the press is
-        // "in place": pointerMove() calculates nothing and pointerUp() forces
-        // no redraw, so a press that never leaves its position leaves the
-        // value where it was (see pointerMove()/pointerUp()). A track click
+        // that started a drag, or at the last pointermove of that drag
+        // (#988); pointer_moved turns true at the first pointermove whose
+        // pageX differs from it. Until then the press is "in place":
+        // pointerMove() calculates nothing and pointerUp() forces no
+        // redraw, so a press that never leaves its position leaves the
+        // value where it was (see pointerMove()/pointerUp()). #988: a resize
+        // drawn during the hold puts the press "in place" again, at the
+        // pointer's last position (see drawHandles()). A track click
         // not drawn yet when the press arrives (#968) is drawn first, by
         // pointerDown(), with the click's own target, so the press starts
         // from the click's value and never recalculates it.
@@ -289,7 +292,7 @@
         this.coords = {
             // left
             x_gap: 0,
-            x_pointer: 0,
+            x_pointer: 0, // null after a resize that kept the target, until it is set again (#988)
 
             // width
             w_rs: 0,
@@ -1061,11 +1064,26 @@
          * click. A synthesized click here previously fired onChange/onFinish
          * for a value that never moved whenever focus arrived with no target
          * already set -- a bare Tab, a programmatic .focus(), or a focus
-         * after a relayout had nulled this.target (#742).
+         * after a rebuild had nulled this.target (#742).
+         *
+         * #988: a width that is not drawn yet is drawn first, as the timer
+         * would. A slider built or updated while hidden still has its
+         * geometry pass waiting in this.target ("base_geometry"), so the
+         * default below would not be set. That draw can run page code (a
+         * change listener, the callbacks of an earlier click or key), which
+         * may destroy the slider.
          *
          * @param e {Object} event object
          */
         pointerFocus: function (e) {
+            if (this.hasUndrawnWidth()) {
+                this.updateScene();
+
+                if (!this.options) {
+                    return;
+                }
+            }
+
             if (!this.target) {
                 this.current_plugin = this.plugin_count;
                 this.target = this.options.type === "single" ? "single" : "from";
@@ -1100,6 +1118,20 @@
                 return;
             }
 
+            // #988: a move is calculated with the width last measured, so a
+            // width that is not drawn yet is drawn first, as in pointerDown().
+            // Page code in that draw can rebuild or destroy the slider (the
+            // elements this drag holds are gone then) or end the press.
+            if (this.hasUndrawnWidth()) {
+                var cont = this.$cache.cont;
+
+                this.updateScene();
+
+                if (this.$cache.cont !== cont || !this.dragging) {
+                    return;
+                }
+            }
+
             var x = e.pageX || e.originalEvent.touches && e.originalEvent.touches[0].pageX,
                 hit_target;
 
@@ -1110,8 +1142,11 @@
             // by update(), a scale whose min is half a step off the grid),
             // and the step rounding would move it to the next one. Decided by
             // x, as the #507 resolution below is, not by an event having
-            // arrived. From the first x that differs the press is a drag for
-            // good, even if the pointer comes back to the press position.
+            // arrived. From the first x that differs the press is a drag, even
+            // if the pointer comes back to the press position, until a resize
+            // is drawn (#988): the pointer's last position then counts as the
+            // press position (press_x follows every move), and the handle
+            // stays where the resize put it until the pointer leaves it.
             if (!this.pointer_moved) {
                 if (x === this.press_x) {
                     return;
@@ -1119,6 +1154,7 @@
                 this.pointer_moved = true;
             }
 
+            this.press_x = x;
             this.coords.x_pointer = x - this.coords.x_gap;
 
             // #507: resolve which handle a coincident-pair press actually
@@ -1179,7 +1215,8 @@
             // still fires. target stays as pointerDown() set it, so the arrow
             // keys move the pressed handle, and every later forced redraw
             // (init(), a resize, pointerClick()) sets its own target first,
-            // so none can replay a stale one. A press in place also leaves
+            // so none can replay a stale one (a resize puts this one back
+            // after its calculation, #988). A press in place also leaves
             // nothing behind for the keys: moveByKey() round-trips p_gap (the
             // pointer's offset inside the handle) through the pointer
             // position, and for a handle between two step positions the
@@ -1233,7 +1270,7 @@
         },
 
         /**
-         * #973, #982: whether the track has a width that is not the one last
+         * #973, #982, #988: whether the track has a width that is not the one last
          * measured (w_rs) or not the one last drawn (w_rs_old). A track with
          * no width has nothing to draw.
          *
@@ -1279,10 +1316,10 @@
             //   value went through the step rounding a second time, or was
             //   undone by a press on the merged value label;
             // - a track whose width is not the one last measured (w_rs) and last
-            //   drawn (w_rs_old): resized (drawn at the end of this method, it
-            //   cleared the press's target and no move reached a handle; calc()
-            //   may have measured it already), or built, updated or redrawn
-            //   while hidden (w_rs is 0 then, and the press had no offset).
+            //   drawn (w_rs_old): resized (this press would take its offset on
+            //   the old width), measured by a draw that a prettify function
+            //   ended with an error, or built, updated or redrawn while hidden
+            //   (w_rs is 0 then, and the press had no offset).
             // Placed before the target is set and before setTempMinInterval()
             // below. The press is marked as held first (current_plugin too,
             // or pointerUp() ignores the release): a callback or a change
@@ -1390,15 +1427,14 @@
 
             // #982: a click is calculated with the width last measured, so a
             // width that is not drawn yet (up to 300 ms) is drawn first, as
-            // the timer would, and the click then behaves like any click.
-            // Drawn after the click, the resize also held back its onChange,
-            // or, on a slider built hidden, dropped the click. Placed before
-            // the target is set, because that draw uses the target. It can
-            // run page code (a change listener, the callbacks of an earlier
-            // click or key) that calls update(), reset() or destroy(): the
-            // click then goes to the slider that stands after it, which takes
-            // no click when it is destroyed, disabled or blocked. The track's
-            // offset is read below, after that code.
+            // the timer would, and the click then behaves like any click. On a
+            // slider built hidden, that draw after the click would drop it.
+            // Placed before the target is set, because the draw uses the
+            // target. It can run page code (a change listener, the callbacks
+            // of an earlier click or key) that calls update(), reset() or
+            // destroy(): the click then goes to the slider that stands after
+            // it, which takes no click when it is destroyed, disabled or
+            // blocked. The track's offset is read below, after that code.
             if (this.hasUndrawnWidth()) {
                 this.updateScene();
 
@@ -1492,6 +1528,18 @@
          * @param right {boolean} direction to move
          */
         moveByKey: function (right) {
+            // #988: a key is calculated with the width last measured, so a
+            // width that is not drawn yet is drawn first, as in pointerClick().
+            // Page code in that draw can call destroy() or update(), and a
+            // destroyed, disabled or blocked slider takes no key.
+            if (this.hasUndrawnWidth()) {
+                this.updateScene();
+
+                if (!this.options || this.options.disable || this.options.block) {
+                    return;
+                }
+            }
+
             var p_real, p_fake, p_from, p_to,
                 step = right ? this.coords.p_step : -this.coords.p_step;
 
@@ -2475,10 +2523,25 @@
          * Draw handles
          */
         drawHandles: function () {
+            var held = null;
+
             this.coords.w_rs = this.$cache.rs.outerWidth(false);
 
             if (!this.coords.w_rs) {
                 return;
+            }
+
+            // #988: the base calculation of a new width clears the target, which
+            // also says which handle a drag holds and which one the arrow keys
+            // move. It is kept here and put back below. The other three are
+            // passes of calc(), not handles. x_pointer is null after a resize:
+            // the last pointer position belongs to the old track, so a redraw
+            // forced before the next move or key (page code that sends a
+            // release or throws) must not calculate the handle from it.
+            if ((this.coords.w_rs !== this.coords.w_rs_old || (this.force_redraw && this.coords.x_pointer === null)) &&
+                    this.target !== "base" && this.target !== "base_geometry" && this.target !== "click") {
+                held = this.target;
+                this.target = null;
             }
 
             if (this.coords.w_rs !== this.coords.w_rs_old) {
@@ -2491,18 +2554,50 @@
                 if (this.target !== "base_geometry" || this.coords.w_rs_old) {
                     this.target = "base";
                 }
-                this.is_resize = true;
+                // A resize itself fires no onChange, also when it settles the
+                // value. #988: a click, a key or a move that waits for this
+                // draw has changed the result already, and that one does. Not
+                // compared with ===: a min or max that is not a number makes
+                // the value NaN, which never equals itself.
+                this.is_resize = !(this.old_from < this.result.from || this.old_from > this.result.from ||
+                    this.old_to < this.result.to || this.old_to > this.result.to);
             }
 
             if (this.coords.w_rs !== this.coords.w_rs_old || this.force_redraw) {
                 this.setMinMax();
                 this.calc(true);
+                if (held) {
+                    this.target = held;
+                    this.coords.x_pointer = null;
+                }
                 this.drawLabels();
                 if (this.options.grid) {
                     this.calcGridMargin();
                     this.calcGridLabels();
                 }
                 this.force_redraw = true;
+                // The grid measures the track again: page code may have hidden it.
+                if (held && this.coords.w_rs) {
+                    // The pointer's offset inside the handle is the same number
+                    // of pixels, so another percent of the new width. The two
+                    // offsets of an interval drag (p_gap_left, p_gap_right) are
+                    // shares of the scale and stay. Done together with w_rs_old
+                    // below: a prettify function that throws before this line
+                    // must not have it done twice.
+                    this.coords.p_gap = this.toFixed(this.coords.p_gap * this.coords.w_rs_old / this.coords.w_rs);
+
+                    // A held handle has left the pointer. It returns to it at
+                    // the next move; a release without one keeps the value
+                    // (#935).
+                    this.coords.x_gap = this.$cache.rs.offset().left;
+                    this.pointer_moved = false;
+
+                    // #507: two handles on one value are told apart by the side
+                    // the pointer goes to, counted from where the pressed one
+                    // stands now (a limit can hold them a little apart).
+                    this.coords.p_pointer = (held === "to" ? this.coords.p_to_fake : this.coords.p_from_fake) + this.coords.p_gap;
+                    this.coincident_pending_x = this.coords.x_gap + this.coords.w_rs / 100 * this.coords.p_pointer;
+                }
                 this.coords.w_rs_old = this.coords.w_rs;
                 this.drawShadow();
             }
