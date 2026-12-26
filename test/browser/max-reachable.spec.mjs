@@ -110,3 +110,14 @@ test.describe(`max is always reachable (#938, ${LABEL})`, () => {
     await expect(input(page)).toHaveValue('3.3;3.3');
   });
 });
+
+test(`left from max stops at the previous value (#936, ${LABEL})`, async ({ page }) => {
+  await open(page, { type: 'single', from: 3.3, ...SHAPE });
+  await expect(input(page)).toHaveValue('3.3');
+  await page.locator('.irs-line').focus();
+  await page.keyboard.press('ArrowLeft');
+
+  await expect(input(page)).toHaveValue('3');
+  await expect(page.locator('.irs-single')).toHaveText('3');
+  await expect.poll(() => finished(page)).toEqual([3]);
+});

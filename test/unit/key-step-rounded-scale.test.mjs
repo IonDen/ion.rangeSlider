@@ -230,10 +230,6 @@ test('min 0.5, max 10, step 1: single type walks every value up and back, one pr
 // across the whole track. The setup checks the float premise through the same drag (the 2-step
 // and the 3-step points both report 3), so a change to the rounding fails here instead of
 // silently testing a different scale.
-// One press differs from the drag scale: the point 13 steps up sits at 99.99999999999999 %, a hair
-// under max at 100 %, and reports 13, and the first press down from max lands on 12. This is an
-// older gap, not fixed here; this test pins today's result and is meant to change when that gap
-// is fixed.
 // Bugs caught: gridPercentOf() taking the first point that reports the value instead of the one
 // furthest along the press (`found === null &&` added to its match check), or trying its
 // candidates against the direction of the press (`m = right ? m0 - j : m0 + j`): either way the
@@ -249,9 +245,8 @@ test('min 0.5, max 13.5, step 1: where two grid points report one value, the wal
   slider.$cache.line.trigger('focus');
 
   assert.deepEqual(presses(slider, $, $input, RIGHT, 14), scale.slice(1).concat(['13.5', '13.5', '13.5']));
-  // From max the first press skips 13 (see above).
-  const down = scale.slice(0, -1).reverse().filter((v) => v !== '13');
-  assert.deepEqual(presses(slider, $, $input, LEFT, 14), down.concat(['0.5', '0.5', '0.5', '0.5']));
+  const down = scale.slice(0, -1).reverse();
+  assert.deepEqual(presses(slider, $, $input, LEFT, 14), down.concat(['0.5', '0.5', '0.5']));
 });
 
 // validate() keeps a start value that no point reports: on the same scale a drag never lands on
@@ -365,21 +360,22 @@ test('min 0, step 1: the walk from 0 to 10 and back is unchanged (#893, unchange
   assert.deepEqual(presses(slider, $, $input, LEFT, 11), strings([9, 8, 7, 6, 5, 4, 3, 2, 1, 0, 0]));
 });
 
-// min 0 with a max half a step past the last whole step: the values 0, 1, 2, 3 sit on the grid
-// and max, 3.5, sits at 99.99999999999999 % after float noise, a hair under the end of the track
-// (the setup checks it in the onFinish of the press that reaches it). The press from max is one
-// step of 1 to 2.5, half-way between 2 and 3, and lands on 2, skipping 3. This is an older gap,
-// not fixed here; this test pins today's result and is meant to change when that gap is fixed.
-// Bug caught: gridPercentOf() without its check for a value no point reports (`found === null || `
-// deleted from its final check): no point up to 100 % reports max here, and the right arrow at
-// max lands on 1.
-test('min 0, max 3.5, step 1: the walk from 0 to 3.5 and back is unchanged (#893, unchanged)', (t) => {
+for (const max of [10.3, 8.5, 10.7]) {
+  test(`left from max ${max} lands on the last whole step (#936)`, (t) => {
+    const { $, $input, slider } = open(t, { min: 0, max, step: 1, from: max });
+    slider.$cache.line.trigger('focus');
+    press(slider, $, LEFT);
+    assert.equal($input.val(), String(Math.floor(max)));
+  });
+}
+
+test('min 0, max 3.5, step 1: walks every value up and down (#936)', (t) => {
   const { $, $input, slider, finishes } = open(t, { min: 0, max: 3.5, step: 1, from: 0 });
   slider.$cache.line.trigger('focus');
 
   assert.deepEqual(presses(slider, $, $input, RIGHT, 5), strings([1, 2, 3, 3.5, 3.5]));
   assert.deepEqual(finishes[3], { from: 3.5, from_percent: 99.99999999999999 }, 'setup: max sits a hair under 100 %');
-  assert.deepEqual(presses(slider, $, $input, LEFT, 4), strings([2, 1, 0, 0]));
+  assert.deepEqual(presses(slider, $, $input, LEFT, 4), strings([3, 2, 1, 0]));
 });
 
 // min 0 with max 28.5, half a step past the last whole step: the values are 0, 1, ..., 28 and

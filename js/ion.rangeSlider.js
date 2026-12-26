@@ -1669,7 +1669,8 @@
          *   before max, so a press from that value still starts from that
          *   point ({min: -0.15, max: 4.15, step: 0.1}: the left arrow from
          *   4.1 gives 4); on such a slider max itself is reported by no
-         *   point, and a press from max starts from its own position;
+         *   point. A left press from max instead starts one step above
+         *   the last point that reports a lower value;
          * - p_real is within a quarter step of the only point that reports
          *   `value`, so one step from it rounds to the same next point.
          *   That is every press on a scale whose values sit on the grid
@@ -1704,7 +1705,7 @@
             // 28.5, step 1: 100.00000000000001 %), two such points would
             // both report max, and the left arrow from max would start from
             // exactly 100 instead of max's own position and land on 27, not
-            // 28. A max that no point up to 100 reports keeps its old path.
+            // 28.
             for (j = -1; j <= 1; j++) {
                 m = right ? m0 + j : m0 - j;
 
@@ -1713,6 +1714,10 @@
                 }
 
                 p = this.calcWithStep(m * p_step);
+
+                if (!right && value === this.options.max && this.convertToValue(p) < value) {
+                    return p + p_step;
+                }
 
                 if (this.convertToValue(p, false, true) === value) {
                     found = p;

@@ -32,7 +32,7 @@
  *   values { from, to }
  */
 
-import { isValuesMode, nearestOnScale, onScale, rangeOf, restingPercent, scaleNear } from './scale.mjs';
+import { isValuesMode, nearestOnScale, onScale, rangeOf, restingPercent, scaleNear, scalePoint } from './scale.mjs';
 import { expectedGridLabel, expectedLabel, expectedMerged, expectedPretty, valuesEntry } from './format.mjs';
 
 /** Values sit on a step grid, so only float representation noise is tolerated. */
@@ -787,7 +787,7 @@ export const INVARIANTS = [
             if (!ctx.expectations.changed) return [];
 
             const { cfg, stage, state } = ctx;
-            const { step } = rangeOf(cfg);
+            const { min, max, step } = rangeOf(cfg);
             const now = valuesOf(state);
             const before = valuesOf(ctx.prev);
             const fromMoved = !sameValue(now.from, before.from);
@@ -806,7 +806,12 @@ export const INVARIANTS = [
             // value that is itself on the scale is the next scale point -- on min 0.5 with
             // step 1 (0.5, 2, 3 ...) the step below 2 is min itself, not the 1 the bare
             // arithmetic gives. The bound, limit and interval stops are applied to that point.
-            const onScaleTarget = nearestOnScale(before[target] + direction * step, cfg);
+            let onScaleTarget = nearestOnScale(before[target] + direction * step, cfg);
+            if (direction < 0 && before[target] === max) {
+                const last = Math.floor((max - min) / step);
+                const point = scalePoint(last, cfg);
+                onScaleTarget = point < max ? point : scalePoint(Math.max(0, last - 1), cfg);
+            }
             const wanted = Math.min(Math.max(onScaleTarget, stops.lo), stops.hi);
             const actual = now[target];
 
