@@ -57,7 +57,7 @@
  * fixed there, and the entry has to be retired.
  */
 
-import { isValuesMode, nearestOnScale, onScale, rangeOf, restingPercent, scaleNear } from './scale.mjs';
+import { decimalsOf, isValuesMode, nearestOnScale, onScale, rangeOf, restingPercent, scaleNear } from './scale.mjs';
 import { INVARIANTS } from './invariants.mjs';
 // Where the fixed interaction script aims: the same numbers matrix.spec.mjs drives the
 // slider with. A predicate that has to say "this stage pushes the handle into its own
@@ -146,31 +146,47 @@ const valuesOf = (state) => (state && state.values) || { from: null, to: null };
 const promised = (ctx) => ctx.expectations || {};
 
 /**
+ * The value a handle ends on when it is put on a value, such as a limit it is clamped to: that
+ * value, rounded the way the plugin's convertToValue() rounds.
+ *
+ * With step_from_min every value is min plus whole steps, and a limit moves to the nearest of
+ * those. On the plain step scale it is only rounded to the decimals of step, so a from_min of
+ * 2400 with min 0 and step 1000 stays 2400 (#907). A negative min is added first and taken off
+ * again after the rounding: with min -39.9 and step 1 a limit of 2.55 lands on 2.1, not on 3.
+ * The second rounding is the plugin's too: a fractional step keeps its own decimals.
+ *
+ * @param {number} value
+ * @param {object} cfg
+ * @returns {number}
+ */
+function landingOf(value, cfg) {
+    if (cfg.step_from_min || isValuesMode(cfg)) return nearestOnScale(value, cfg);
+    const { min, max, step } = rangeOf(cfg);
+    const shift = min < 0 ? -min : 0;
+    const rounded = +(value + shift).toFixed(decimalsOf(step)) - shift;
+    const decimals = decimalsOf(step) || Math.max(decimalsOf(min), decimalsOf(max));
+    return Math.min(Math.max(+rounded.toFixed(decimals), min), max);
+}
+
+/**
  * The per-handle limits a clamp would carry the handle PAST: off the documented scale, and
  * rounded onto the wrong side of themselves.
  *
- * readme note "step_from_min": "A value that does not sit on the scale is moved to the
- * nearest point that does." That sentence is written for the step_from_min scale. For the
- * plain step scale the readme states no such rule; there, with a min at or above zero, the
- * plugin rounds the limit to the decimals of step (convertToValue()), which on the
- * whole-number step of the example below lands on the nearest scale point (2 or 3), but on
- * a scale such as min 0 / step 1000 leaves a from_min of 2400 where it is. This helper
- * models the landing with nearestOnScale(), which agrees with the plugin only when step is
- * 1; no matrix stage pushes a handle into such a limit today. Where the limit does move,
- * which way it goes
- * decides whether it holds. On min 0.5 with step 1 the plain scale is 0.5, 2, 3 ... (readme
- * note "step"), so a from_min of 2.4 lands on 2, below the limit and against the readme; a
- * from_min of 2.9 lands on 3, above it and perfectly legal (m061). A maximum limit is the
- * mirror: the crossing is the one that rounds up.
+ * Which way the rounding goes decides whether the limit holds. On min 0.5 with step 1 the plain
+ * scale is 0.5, 2, 3 ... (readme note "step"), so a from_min of 2.4 lands on 2, below the limit
+ * and against the readme; a from_min of 2.9 lands on 3, above it and perfectly legal (m061). A
+ * maximum limit is the mirror: the crossing is the one that rounds up. A limit that stays where
+ * it is (landingOf()) is not crossed at all, and one outside the range is never reached.
  *
  * @param {object} cfg
  * @returns {Array<{handle: string, key: string, side: number}>}
  */
 function offScaleLimits(cfg) {
+    const { min, max } = rangeOf(cfg);
     return LIMITS.filter((limit) => {
         const value = cfg[limit.key];
-        if (!isNum(value) || onScale(value, cfg)) return false;
-        const landed = nearestOnScale(value, cfg);
+        if (!isNum(value) || value < min || value > max || onScale(value, cfg)) return false;
+        const landed = landingOf(value, cfg);
         return limit.side < 0 ? landed < value - EPS : landed > value + EPS;
     });
 }
@@ -193,8 +209,8 @@ function pushedIntoAnOffScaleLimit(values, cfg) {
 
 /**
  * One handle's value clamped to the range and to its own per-handle limits, the way
- * validate() clamps it, and then rounded onto the scale when a limit left it off (that
- * rounding is issue #882; the render does it).
+ * validate() clamps it, and then rounded as the render rounds it (landingOf(); a rounding that
+ * crosses the limit is issue #882).
  *
  * @param {number|null} value
  * @param {'from'|'to'} handle
@@ -207,18 +223,18 @@ function clampedToLimits(value, handle, cfg) {
     const lo = Math.max(min, isNum(cfg[handle + '_min']) ? cfg[handle + '_min'] : min);
     const hi = Math.min(max, isNum(cfg[handle + '_max']) ? cfg[handle + '_max'] : max);
     const held = Math.min(Math.max(value, lo), Math.min(Math.max(hi, lo), max));
-    return onScale(held, cfg) ? held : nearestOnScale(held, cfg);
+    return onScale(held, cfg) ? held : landingOf(held, cfg);
 }
 
 /**
  * The pair the slider is built with, clamped as validate() clamps it BEFORE it applies the
  * interval limits.
  *
- * validate() clamps the configured from/to to the range and to the per-handle limits,
- * and a limit off the documented scale then takes the handle to the nearest scale point
- * (that rounding is issue #882). Since #885 it then applies min_interval and max_interval
- * as well, which settledPair() models; this helper stops before that step. pinnedOther()
- * reads a fixed handle from it, and the interval step never moves a fixed handle.
+ * validate() clamps the configured from/to to the range and to the per-handle limits, and the
+ * render rounds a limit off the documented scale (landingOf()). Since #885 validate() applies
+ * min_interval and max_interval as well, which settledPair() models; this helper stops before
+ * that step. pinnedOther() reads a fixed handle from it, and the interval step never moves a
+ * fixed handle.
  *
  * @param {object} cfg
  * @returns {{from: number|null, to: number|null}}
@@ -243,8 +259,8 @@ function startingPair(cfg) {
  * interval wider than the range is first lowered to the range, as validate() does, and a
  * min_interval above max_interval gives way to it. The mirror of applyIntervals() and
  * fitIntervals() in js/ion.rangeSlider.js, except that a moved handle stands exactly the
- * interval away instead of being rounded onto the scale; the final clamp then puts it on the
- * nearest scale point, and heldAtAnEnd() moves it one point further where the plugin does
+ * interval away instead of being rounded onto the scale; the final clamp then rounds it
+ * (landingOf()), and heldAtAnEnd() moves it one point further where the plugin does
  * (#881).
  *
  * @param {object} cfg
@@ -561,9 +577,9 @@ export const KNOWN_BUGS = [
         issue: 882,
         title: 'a handle limit off the step scale is crossed by up to half a step',
         what: /passed (below|above) (from|to)_(min|max)/,
-        // Matrix entries: every one carrying a limit that is not a scale point -- the
-        // `limits=off-scale` level puts from_min at min + 2.4 steps -- and a handle the
-        // stage pushes into it (m001, m011, m016, m024, m043, m052 among them). An entry
+        // Matrix entries: every one carrying a limit that the plugin rounds past itself -- the
+        // `limits=off-scale` level puts from_min at min + 2.4 steps, which stays put on a
+        // whole-number step above 1 (#907) -- and a handle the stage pushes into it (m001, m011, m016, m024, m043, m052 among them). An entry
         // whose handle stays well above such a limit never runs the clamp, which is why
         // the pair of values the stage starts from is part of the predicate.
         matches(ctx, id) {
