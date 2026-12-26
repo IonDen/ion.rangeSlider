@@ -675,17 +675,17 @@ for (const [html, options, label] of [
 
 // ---- a zero value range of values that are not the same number stays inert ---------------
 
-// Characterization (green before and after the fix): validate() converts only strings, so a min
-// or max given as a boolean, an array or a Number object stays one: `{min: 0, max: false}`,
+// Characterization (green before and after the fix): validate() converts only strings and
+// arrays, so a min or max given as a boolean or a Number object stays one: `{min: 0, max: false}`,
 // `{min: 1, max: true}` (also `data-max="false"`, which jQuery's .data() reads as the boolean
-// false), `{min: [5], max: [5]}`, `{min: 5, max: new Number(5)}` and `{min: true, max: true}`,
-// and one Number object or one array given as both min and max. Their difference is 0, but min and max are not the same
+// false), `{min: 5, max: new Number(5)}` and `{min: true, max: true}`,
+// and one Number object given as both min and max. Their difference is 0, but min and max are not the same
 // number, and 2.6.0 bound nothing for them. They stay inert, blocked or not: no handler on the
 // page, no callback after a press on a handle or the value label, a key or a click, and no change
 // or input event. (An earlier form of this fix bound them, which these rows caught.)
 // Bugs caught: the gate as `if (isNaN(this.options.max - this.options.min) ||
 // (this.options.block && this.options.min === this.options.max))`, which binds every row; the
-// `typeof this.options.min !== "number"` test dropped, which binds the two rows that pass one
+// `typeof this.options.min !== "number"` test dropped, which binds the row that passes one
 // object as both min and max and the `{min: true, max: true}` row; that test narrowed to
 // `typeof this.options.min === "object"`, which binds the `{min: true, max: true}` row; the
 // `this.options.min !== this.options.max` test dropped, which binds the unblocked rows
@@ -694,19 +694,15 @@ for (const [html, options, label] of [
 // twins stay inert through the block test and catch the earlier `block && min === max` form of the
 // gate.
 const ONE_NUMBER_OBJECT = new Number(5);
-const ONE_ARRAY = [5];
 const NOT_THE_SAME_NUMBER = [
   ['<input>', { min: 0, max: false }, '{min: 0, max: false}'],
   ['<input>', { min: 1, max: true }, '{min: 1, max: true}'],
-  ['<input>', { min: [5], max: [5] }, '{min: [5], max: [5]}'],
   ['<input>', { min: 5, max: new Number(5) }, '{min: 5, max: new Number(5)}'],
   ['<input data-max="false">', { min: 0 }, 'data-max="false" with min 0'],
   ['<input>', { min: ONE_NUMBER_OBJECT, max: ONE_NUMBER_OBJECT }, 'one Number object as min and max'],
-  ['<input>', { min: ONE_ARRAY, max: ONE_ARRAY }, 'one array as min and max'],
   ['<input>', { min: true, max: true }, '{min: true, max: true}'],
   ['<input>', { min: 0, max: false, block: true }, '{min: 0, max: false, block: true}'],
   ['<input>', { min: 1, max: true, block: true }, '{min: 1, max: true, block: true}'],
-  ['<input>', { min: [5], max: [5], block: true }, '{min: [5], max: [5], block: true}'],
   ['<input>', { min: 5, max: new Number(5), block: true }, '{min: 5, max: new Number(5), block: true}']
 ];
 for (const [html, options, label] of NOT_THE_SAME_NUMBER) {
@@ -730,6 +726,30 @@ for (const [html, options, label] of NOT_THE_SAME_NUMBER) {
 
     assert.deepEqual(events.slice(n), []);
     assert.equal(fieldEvents, 0, 'no change or input event on the input');
+  });
+}
+
+// validate() converts an array to a number, so [5] and [5] are the same number and the slider is
+// the zero value range of min 5 and max 5: handlers bound, one onFinish per press, and none of it
+// when it is blocked.
+// Bug caught: validate() converting only strings, which leaves two arrays that never equal each other.
+for (const [html, options, label] of [
+  ['<input>', { min: [5], max: [5] }, '{min: [5], max: [5]}'],
+  ['<input data-min="[5]" data-max="[5]">', {}, 'data-min="[5]" and data-max="[5]"']
+]) {
+  test(`a zero value range given as arrays (${label}) works as one given as numbers`, (t) => {
+    const events = [];
+    const { window, $, $input, slider } = createSlider(t, html, Object.assign({}, options, {
+      onFinish: (r) => { events.push([r.min, r.max, r.from]); }
+    }));
+    prime(slider);
+    assert.deepEqual(pageHandlers($, window, slider), PAGE_HANDLERS);
+    pressOn(slider, $, slider.$cache.s_single, 8, 300);
+    assert.deepEqual(events, [[5, 5, 5]]);
+    assert.equal($input.val(), '5');
+
+    slider.update({ block: true });
+    assert.deepEqual(pageHandlers($, window, slider), { window: {}, body: {} }, 'blocked: nothing bound');
   });
 }
 
