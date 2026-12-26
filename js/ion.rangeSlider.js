@@ -258,6 +258,8 @@
         this.input_readonly = input.readOnly;
         // #906: an invalid grid_num warns once per slider, although validate() runs again on every update().
         this.grid_num_warned = false;
+        // #950: a non-finite min or max warns once per slider, although validate() runs again on every update().
+        this.non_finite_range_warned = false;
         // #906: a grid formatter that throws warns once per grid build; appendGrid() resets this.
         this.grid_formatter_warned = false;
 
@@ -970,11 +972,9 @@
          *
          * Three kinds of slider bind no handler of their own:
          * - a value range that is not a number: validate() turns a min or
-         *   max such as "abc" or "1,000" into NaN, and a min and max both
-         *   Infinity span Infinity - Infinity, NaN as well. Such a slider
-         *   has no scale to move on. With a NaN min it would also report
-         *   NaN, and since NaN never equals itself, drawHandles() would
-         *   take every press for a value change;
+         *   max such as "abc" or "1,000" into NaN, and a non-finite min or
+         *   max (Infinity, -Infinity or NaN) has no scale to move on
+         *   either (#950). Such a slider stays inert;
          * - a zero value range whose min and max are not the same number,
          *   such as false and 0 (validate() converts only strings);
          * - a blocked slider with a zero value range: it binds no handler. Since
@@ -993,7 +993,9 @@
         bindEvents: function () {
             var range = this.options.max - this.options.min;
 
-            if (isNaN(range) || (range === 0 && (this.options.block ||
+            if (this.options.min === Infinity || this.options.min === -Infinity ||
+                    this.options.max === Infinity || this.options.max === -Infinity || isNaN(range) ||
+                    (range === 0 && (this.options.block ||
                     typeof this.options.min !== "number" || this.options.min !== this.options.max))) {
                 this.settleDragWithoutHandlers();
                 return;
@@ -1815,14 +1817,16 @@
                 return;
             }
 
-            var min_pretty, max_pretty;
+            var min = (this.options.min === Infinity || this.options.min === -Infinity) ? 0 : this.options.min,
+                max = (this.options.max === Infinity || this.options.max === -Infinity) ? 0 : this.options.max,
+                min_pretty, max_pretty;
 
             if (this.options.values.length) {
                 min_pretty = this.options.p_values[this.options.min];
                 max_pretty = this.options.p_values[this.options.max];
             } else {
-                min_pretty = this._prettifyMinMax(this.options.min);
-                max_pretty = this._prettifyMinMax(this.options.max);
+                min_pretty = this._prettifyMinMax(min);
+                max_pretty = this._prettifyMinMax(max);
             }
 
             // result carries the prettified entry regardless of hide_min_max, so
@@ -1831,6 +1835,8 @@
             // display-only, so they stay below the hide_min_max check (and
             // labels.w_min/w_max stay 0 for hidden labels, as before) while the
             // result writes sit above it (#852)
+            this.result.min = min;
+            this.result.max = max;
             this.result.min_pretty = min_pretty;
             this.result.max_pretty = max_pretty;
 
@@ -1844,8 +1850,8 @@
                 this.$cache.min.html(this.decorate(min_pretty));
                 this.$cache.max.html(this.decorate(max_pretty));
             } else {
-                this.$cache.min.html(this.decorate(min_pretty, this.options.min));
-                this.$cache.max.html(this.decorate(max_pretty, this.options.max));
+                this.$cache.min.html(this.decorate(min_pretty, min));
+                this.$cache.max.html(this.decorate(max_pretty, max));
             }
 
             this.labels.w_min = this.$cache.min.outerWidth(false);
@@ -2275,9 +2281,19 @@
          * for a slider that has not been drawn yet (#888, #897).
          */
         calcBaseReal: function () {
-            var w = (this.options.max - this.options.min) / 100,
-                f = 0,
-                t = 0;
+            var w, f = 0, t = 0;
+
+            // #950: a non-finite min or max has no track to lay handles on;
+            // keep every position at the start and compute no NaN.
+            if (this.options.min === Infinity || this.options.min === -Infinity ||
+                    this.options.max === Infinity || this.options.max === -Infinity) {
+                this.coords.p_single_real = 0;
+                this.coords.p_from_real = 0;
+                this.coords.p_to_real = 0;
+                return;
+            }
+
+            w = (this.options.max - this.options.min) / 100;
 
             // #896: a zero value range has one position, 0 %, and w is
             // 0 there, so the division is skipped (the same check as
@@ -2303,6 +2319,22 @@
          * slider not drawn yet reports what a drawn one does (#888, #897).
          */
         calcResult: function () {
+            // #950: a non-finite min or max is invalid input. Leave the pair
+            // on 0 so result and the input never hold NaN (the slider binds
+            // no handler, see bindEvents()).
+            if (this.options.min === Infinity || this.options.min === -Infinity ||
+                    this.options.max === Infinity || this.options.max === -Infinity) {
+                this.result.from = 0;
+                this.result.to = 0;
+                this.result.from_percent = 0;
+                this.result.to_percent = 0;
+                this.result.from_pretty = this._prettify(0);
+                this.result.to_pretty = this._prettify(0);
+                this.result.from_value = null;
+                this.result.to_value = null;
+                return;
+            }
+
             if (this.options.type === "single") {
                 this.result.from_percent = this.coords.p_single_real;
                 this.result.from = this.convertToValue(this.coords.p_single_real);
@@ -3053,7 +3085,7 @@
                 one_percent = diapason / 100,
                 val, percent;
 
-            if (!diapason) {
+            if (!diapason || !isFinite(diapason)) {
                 this.no_diapason = true;
                 return 0;
             }
@@ -3925,6 +3957,17 @@
                     }
 
                     o.p_values.push(value);
+                }
+            }
+
+            // #950: a non-finite min or max is invalid input; warn once per
+            // slider, guarded for IE8 (console may not exist). bindEvents(),
+            // calcBaseReal() and calcResult() keep the slider inert and its
+            // result and input free of NaN.
+            if (!vl && (o.min === Infinity || o.min === -Infinity || o.max === Infinity || o.max === -Infinity)) {
+                if (!this.non_finite_range_warned && typeof console !== "undefined" && console.warn) {
+                    console.warn("min and max must be finite numbers; the slider stays inert");
+                    this.non_finite_range_warned = true;
                 }
             }
 
