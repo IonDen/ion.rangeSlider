@@ -976,7 +976,7 @@
          *   NaN, and since NaN never equals itself, drawHandles() would
          *   take every press for a value change;
          * - a zero value range whose min and max are not the same number,
-         *   such as false and 0 (validate() converts only strings);
+         *   such as false and 0 (validate() converts only strings and arrays);
          * - a blocked slider with a zero value range: it binds no handler. Since
          *   #921 a blocked slider drops every pointer and key press itself, so
          *   the handlers it does not bind would answer nothing anyway.
@@ -3824,8 +3824,13 @@
                 from_before,
                 i;
 
-            if (typeof o.min === "string") o.min = +o.min;
-            if (typeof o.max === "string") o.max = +o.max;
+            // jQuery's .data() makes an array of data-min="[50]". Left as an array it adds up as
+            // text and its text goes into the labels, so it becomes a number, as a string does.
+            // Other objects stay as given: a page may pass a date library's object, whose
+            // valueOf() is a number, and call its methods in prettify_min_max.
+            // Object.prototype.toString detects the array, as for data-values above.
+            if (typeof o.min === "string" || Object.prototype.toString.call(o.min) === "[object Array]") o.min = +o.min;
+            if (typeof o.max === "string" || Object.prototype.toString.call(o.max) === "[object Array]") o.max = +o.max;
             if (typeof o.from === "string") o.from = +o.from;
             if (typeof o.to === "string") o.to = +o.to;
             if (typeof o.step === "string") o.step = +o.step;
