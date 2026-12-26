@@ -57,7 +57,7 @@
  * fixed there, and the entry has to be retired.
  */
 
-import { isValuesMode, nearestOnScale, onScale, rangeOf, restingPercent, scaleNear } from './scale.mjs';
+import { decimalsOf, isValuesMode, nearestOnScale, onScale, rangeOf, restingPercent, scaleNear } from './scale.mjs';
 import { INVARIANTS } from './invariants.mjs';
 // Where the fixed interaction script aims: the same numbers matrix.spec.mjs drives the
 // slider with. A predicate that has to say "this stage pushes the handle into its own
@@ -150,27 +150,30 @@ const promised = (ctx) => ctx.expectations || {};
  * rounded onto the wrong side of themselves.
  *
  * readme note "step_from_min": "A value that does not sit on the scale is moved to the
- * nearest point that does." That sentence is written for the step_from_min scale. For the
- * plain step scale the readme states no such rule; there, with a min at or above zero, the
- * plugin rounds the limit to the decimals of step (convertToValue()), which on the
- * whole-number step of the example below lands on the nearest scale point (2 or 3), but on
- * a scale such as min 0 / step 1000 leaves a from_min of 2400 where it is. This helper
- * models the landing with nearestOnScale(), which agrees with the plugin only when step is
- * 1; no matrix stage pushes a handle into such a limit today. Where the limit does move,
- * which way it goes
- * decides whether it holds. On min 0.5 with step 1 the plain scale is 0.5, 2, 3 ... (readme
- * note "step"), so a from_min of 2.4 lands on 2, below the limit and against the readme; a
- * from_min of 2.9 lands on 3, above it and perfectly legal (m061). A maximum limit is the
- * mirror: the crossing is the one that rounds up.
+ * nearest point that does." That sentence is written for the step_from_min scale. On the
+ * plain step scale the plugin instead rounds a limit to the decimals of step
+ * (convertToValue()), which on the whole-number step of the example below rounds 2.4 to 2,
+ * but on a scale such as min 0 / step 1000 leaves a from_min of 2400 where it is (#907).
+ * Rounding onto min plus whole steps only under step_from_min models the two scales: the
+ * helper agrees with the plugin on min 0.5 / step 1 (m061's scale) as well as on min 0 /
+ * step 1000 (m026, m038, m051, m080) and min -50 / step 5 (m028). Where the limit does
+ * move, which way it goes decides whether it holds. On min 0.5 with step 1 the plain scale
+ * is 0.5, 2, 3 ... (readme note "step"), so a from_min of 2.4 lands on 2, below the limit
+ * and against the readme; a from_min of 2.9 lands on 3, above it and perfectly legal
+ * (m061). A maximum limit is the mirror: the crossing is the one that rounds up.
  *
  * @param {object} cfg
  * @returns {Array<{handle: string, key: string, side: number}>}
  */
 function offScaleLimits(cfg) {
+    const { step } = rangeOf(cfg);
+    const stepDecimals = decimalsOf(step);
     return LIMITS.filter((limit) => {
         const value = cfg[limit.key];
         if (!isNum(value) || onScale(value, cfg)) return false;
-        const landed = nearestOnScale(value, cfg);
+        const landed = cfg.step_from_min || isValuesMode(cfg)
+            ? nearestOnScale(value, cfg)
+            : +value.toFixed(stepDecimals);
         return limit.side < 0 ? landed < value - EPS : landed > value + EPS;
     });
 }
