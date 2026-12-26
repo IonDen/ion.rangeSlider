@@ -733,13 +733,69 @@ for (const [html, options, label] of NOT_THE_SAME_NUMBER) {
   });
 }
 
-// Characterization (green before and after the fix): a value range from -Infinity to Infinity
-// is not zero and not NaN, so the slider binds its handlers, as it did in 2.6.0.
-// Bug caught: the gate's first test widened to `!isFinite(this.options.max - this.options.min)`,
-// which leaves this slider without handlers.
-test('min -Infinity, max Infinity: the slider still binds its handlers (#896 pin)', (t) => {
-  const { window, $, slider } = createSlider(t, '<input>', { min: -Infinity, max: Infinity });
-  assert.deepEqual(pageHandlers($, window, slider), PAGE_HANDLERS);
+// ---- a non-finite range is invalid input: inert, with no NaN in result or the input (#950) ----
+
+// A min or max of Infinity or -Infinity has no finite scale to lay the handles on. Left alone,
+// the base layout computes Infinity - Infinity = NaN positions, and result/input end up holding
+// NaN (or Infinity in the single type). Treat it as invalid input: warn once (guarded for IE8),
+// bind no handler, and leave result and the input on a finite 0 placeholder.
+const NON_FINITE_RANGES = [
+  ['{min: 0, max: Infinity}', { min: 0, max: Infinity }],
+  ['{min: -Infinity, max: Infinity}', { min: -Infinity, max: Infinity }],
+  ['{min: -Infinity, max: 0}', { min: -Infinity, max: 0 }]
+];
+const captureWarnings = (window) => {
+  const seen = [];
+  window.console.warn = (m) => seen.push(String(m));
+  return seen;
+};
+for (const [label, range] of NON_FINITE_RANGES) {
+  for (const type of ['single', 'double']) {
+    test(`non-finite range ${label} (${type}): no NaN in result or input, and gestures do nothing (#950)`, (t) => {
+      let seen;
+      const events = [];
+      const record = (name) => function (r) { events.push(snapshot(name, r)); };
+      const { window, $, $input, slider } = createSlider(t, '<input>', Object.assign({ type }, range, {
+        onChange: record('onChange'), onFinish: record('onFinish'), onUpdate: record('onUpdate')
+      }), (window) => { seen = captureWarnings(window); });
+      prime(slider);
+      let fieldEvents = 0;
+      $input.on('change input', function () { fieldEvents++; });
+      const n = events.length;
+
+      assert.equal(slider.options.min, range.min, 'setup: min is kept as given');
+      assert.equal(slider.options.max, range.max, 'setup: max is kept as given');
+      assert.equal(seen.filter((m) => /finite/.test(m)).length, 1, 'one warning for the invalid range');
+      for (const [key, value] of Object.entries(slider.result)) {
+        assert.ok(!(typeof value === 'number' && Number.isNaN(value)), `result.${key} is NaN`);
+        assert.ok(!(typeof value === 'string' && value.indexOf('NaN') !== -1), `result.${key} is ${value}`);
+      }
+      assert.doesNotMatch($input.val(), /NaN/, 'the input holds no NaN');
+      assert.equal($input.val(), type === 'single' ? '0' : '0;0', 'the input holds the inert placeholder');
+      assert.deepEqual(pageHandlers($, window, slider), { window: {}, body: {} }, 'nothing bound on the page');
+
+      const handle = type === 'single' ? slider.$cache.s_single : slider.$cache.s_from;
+      pressOn(slider, $, handle, 8, 300);
+      clickTrack(slider, $, 400);
+      key(slider, $, RIGHT);
+      assert.deepEqual(after(events, n), [], 'no callback from a gesture');
+      assert.equal(fieldEvents, 0, 'no change or input event on the field');
+      assert.equal($input.val(), type === 'single' ? '0' : '0;0', 'the input stays put');
+
+      slider.update({});
+      assert.equal(seen.filter((m) => /finite/.test(m)).length, 1, 'warns once per slider, not on every update()');
+      assert.equal($input.val(), type === 'single' ? '0' : '0;0', 'the input stays put after update()');
+    });
+  }
+}
+
+// The console.warn call is guarded so the build does not throw where console is missing (IE8).
+test('non-finite range: constructing without console does not throw (#950)', (t) => {
+  const { slider, $input } = createSlider(t, '<input>', { min: 0, max: Infinity }, (window) => {
+    window.console = undefined;
+  });
+  assert.equal($input.val(), '0');
+  assert.ok(Number.isFinite(slider.result.from));
 });
 
 // ---- the layout of a zero value range computes no NaN -------------------------------------
