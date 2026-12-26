@@ -138,18 +138,18 @@ test('the register predicates aim where the script aims', () => {
     const track = { type: 'double', min: 0, max: 1000, step: 10, from: 300, to: 700 };
     const at = (fraction) => track.min + fraction * (track.max - track.min);
 
-    // S1 drives the from handle to its fraction of the track. A from_min just above where
-    // it lands is an off-scale limit the clamp rounds below (#882); one just under is a
-    // limit the drag stops short of, and nothing is excused.
+    // S1 drives the from handle to its fraction of the track. With a whole-number step the
+    // plugin rounds a limit to a whole number, so 200.4 lands on 200 and 199.4 on 199: both
+    // are limits a handle ends up below (#882). Only the first one stands in the way of the
+    // drag; the second is never reached, and nothing is excused.
     const s1 = { prev: prevOf(300, 700), expectations: { changed: true, handle: 'from' } };
-    assert.equal(hit({ ...track, from_min: at(S1_TARGET) + 4 }, 'S1', 'limits', s1), 882);
-    assert.equal(hit({ ...track, from_min: at(S1_TARGET) - 6 }, 'S1', 'limits', s1), null);
+    assert.equal(hit({ ...track, from_min: at(S1_TARGET) + 0.4 }, 'S1', 'limits', s1), 882);
+    assert.equal(hit({ ...track, from_min: at(S1_TARGET) - 0.6 }, 'S1', 'limits', s1), null);
 
-    // S2 drives the to handle the other way, so its mirror is a to_max the clamp rounds
-    // above.
+    // S2 drives the to handle the other way, so its mirror is a to_max that rounds up.
     const s2 = { prev: prevOf(300, 700), expectations: { changed: true, handle: 'to' } };
-    assert.equal(hit({ ...track, to_max: at(S2_TARGET) - 4 }, 'S2', 'limits', s2), 882);
-    assert.equal(hit({ ...track, to_max: at(S2_TARGET) + 6 }, 'S2', 'limits', s2), null);
+    assert.equal(hit({ ...track, to_max: at(S2_TARGET) - 0.4 }, 'S2', 'limits', s2), 882);
+    assert.equal(hit({ ...track, to_max: at(S2_TARGET) + 0.6 }, 'S2', 'limits', s2), null);
 
     // S5 carries the pair one bar drag to the right, so a from_max inside that travel is
     // reached (#879) and one beyond it is not.
@@ -161,8 +161,8 @@ test('the register predicates aim where the script aims', () => {
 
 // ------------------------------------------------------------ #882 limits off scale
 
-// A limit that is not a point of the documented scale is crossed by up to half a step:
-// the handle is clamped to the limit and then rounded onto the scale, downward.
+// The handle is clamped to the limit and then rounded onto the scale. A limit that is not a
+// point of the scale can so end up on the wrong side of the handle, by up to half a step.
 test('#882 matches a limit off the step scale, not one on it', () => {
     const off = { min: 0.5, max: 10.5, step: 1, from: 1.5, from_min: 2.4 };
     assert.equal(hit(off, 'S0', 'limits'), 882);
@@ -226,6 +226,54 @@ test('#882 matches a limit the clamp rounds below it, not one it rounds above', 
     assert.equal(hit(maxRoundsUp, 'S0', 'limits'), 882);
     const maxRoundsDown = { type: 'double', min: 0.5, max: 10.5, step: 1, from: 2, to: 6, to_max: 5.4 };
     assert.equal(hit(maxRoundsDown, 'S0', 'limits'), null);
+});
+
+// #907: on the plain step scale the plugin rounds a limit to the decimals of step, not onto min
+// plus whole steps: a from_min of 2400 with min 0 and step 1000 stays 2400. The handle stops
+// exactly on it, so a handle that did end up below would be a new bug, not #882. The scale
+// and from_min are those of m026, m038, m051 and m080 (first row) and of m028 and m054 (second).
+// Bug caught: landing the limit on the nearest whole step (2000, -40) and excusing the crossing.
+test('#882 leaves a limit alone that the plugin keeps where it is (#907)', () => {
+    const big = { min: 0, max: 1000000, step: 1000, from: 2400, from_min: 2400 };
+    assert.equal(hit(big, 'S0', 'limits'), null);
+
+    const negative = { min: -50, max: 50, step: 5, from: -38, from_min: -38 };
+    assert.equal(hit(negative, 'S0', 'limits'), null);
+
+    // A maximum limit is the mirror: 2600 would land above itself on a whole step (3000).
+    const mirror = { min: 0, max: 1000000, step: 1000, from: 2600, from_max: 2600 };
+    assert.equal(hit(mirror, 'S0', 'limits'), null);
+
+    // A fractional step keeps its decimals: 0.26 lands on 0.3, above the limit, not on 0.
+    assert.equal(hit({ min: 0, max: 1, step: 0.1, from: 0.2, from_min: 0.26 }, 'S0', 'limits'), null);
+
+    // step_from_min does land a limit on min plus whole steps, so the same 2400 ends on 2000.
+    assert.equal(hit({ ...big, step_from_min: true }, 'S0', 'limits'), 882);
+});
+
+// With a negative min the plugin measures from min before it rounds: on min -39.9 / step 1 a
+// limit of 2.55 is 42.45 away from min, which rounds to 42 and lands on 2.1, below the limit.
+// Bug caught: rounding the limit itself (3, above the limit), which leaves the crossing red.
+test('#882 measures a limit from a negative min before it rounds (#907)', () => {
+    const cfg = { min: -39.9, max: 111, step: 1, from: 2 };
+    assert.equal(hit({ ...cfg, from_min: 2.55 }, 'S0', 'limits'), 882);
+
+    // 2.65 is 42.55 away, rounds to 43 and lands on 3.1, above the limit.
+    assert.equal(hit({ ...cfg, from_min: 2.65 }, 'S0', 'limits'), null);
+
+    // 3.05 lands on 3.1 too: with a whole-number step the result keeps the decimals of min.
+    assert.equal(hit({ ...cfg, from_min: 3.05 }, 'S0', 'limits'), null);
+
+    // A fractional step rounds once more after min is taken off: with min -198.53 / step 0.5 a
+    // limit of 36.18 comes back as 36.17 and is reported as 36.2, above the limit.
+    const fine = { min: -198.53, max: 200, step: 0.5, from: 30, from_min: 36.18 };
+    assert.equal(hit(fine, 'S0', 'limits'), null);
+});
+
+// A from_min above max is not a rounding matter: the range stops the handle, on 100 here.
+// Bug caught: landing 110.6 on max and calling that a limit rounded down.
+test('#882 does not claim a limit outside the range', () => {
+    assert.equal(hit({ min: 0, max: 100, step: 1, from: 50, from_min: 110.6 }, 'S0', 'limits'), null);
 });
 
 // S5 drags the whole interval a tenth of the range to the right, which carries a handle back
@@ -558,6 +606,17 @@ test('#894 matches the interval validate() leaves broken at a build, not one it 
     // A pair an interaction broke is not validate()'s: a healthy build carries nothing.
     const healthy = { type: 'double', min: 0, max: 100, step: 1, from: 30, to: 70, max_interval: 6 };
     assert.equal(hit(healthy, 'S3', 'intervals', { prev: prevOf(30, 50), expectations: { click: true, changed: false } }), null);
+});
+
+// #907: a from_min of 2400 with step 1000 keeps the handle on 2400, which is 3600 below the
+// pinned to handle, so max_interval holds. Landed on 2000 the pair would be 4000 apart.
+// Bug caught: settling the pair on whole steps, which excuses an interval the plugin keeps.
+test('#894 leaves an interval alone that holds on a limit the plugin does not move (#907)', () => {
+    const cfg = { type: 'double', min: 0, max: 1000000, step: 1000, from: 0, to: 6000, from_min: 2400, to_fixed: true };
+    assert.equal(hit({ ...cfg, max_interval: 3600 }, 'S0', 'intervals'), null);
+
+    // With step_from_min the limit does land on 2000, and the interval is broken: 2000;6000.
+    assert.equal(hit({ ...cfg, max_interval: 3600, step_from_min: true }, 'S0', 'intervals'), 894);
 });
 
 // update({from: mid}) at S6 moves the from handle, which the call set, first; reset() at S7
