@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { KNOWN_BUGS, judgeStage, matchKnownBug } from '../browser/lib/known-bugs.mjs';
 import { INVARIANTS } from '../browser/lib/invariants.mjs';
 import { BAR_DRAG_FRACTION, S1_TARGET, S2_TARGET } from '../browser/matrix/script.mjs';
+import configs from '../browser/matrix/configs.json' with { type: 'json' };
 
 // #877: the known-bug register. Every entry below is fed the minimal configuration from
 // its issue -- the one the matrix reproduces the bug with -- and a neighbouring
@@ -138,17 +139,17 @@ test('the register predicates aim where the script aims', () => {
     const track = { type: 'double', min: 0, max: 1000, step: 10, from: 300, to: 700 };
     const at = (fraction) => track.min + fraction * (track.max - track.min);
 
-    // S1 drives the from handle to its fraction of the track. A from_min just above where
-    // it lands is an off-scale limit the clamp rounds below (#882); one just under is a
-    // limit the drag stops short of, and nothing is excused.
+    // S1 drives the from handle to its fraction of the track. A from_min just above the
+    // landing is an off-scale limit the clamp rounds below (#882); one just under it is
+    // rounded above the limit, and nothing is excused.
     const s1 = { prev: prevOf(300, 700), expectations: { changed: true, handle: 'from' } };
-    assert.equal(hit({ ...track, from_min: at(S1_TARGET) + 4 }, 'S1', 'limits', s1), 882);
-    assert.equal(hit({ ...track, from_min: at(S1_TARGET) - 6 }, 'S1', 'limits', s1), null);
+    assert.equal(hit({ ...track, from_min: at(S1_TARGET) + 0.4 }, 'S1', 'limits', s1), 882);
+    assert.equal(hit({ ...track, from_min: at(S1_TARGET) - 0.5 }, 'S1', 'limits', s1), null);
 
     // S2 drives the to handle the other way, so its mirror is a to_max the clamp rounds
     // above.
     const s2 = { prev: prevOf(300, 700), expectations: { changed: true, handle: 'to' } };
-    assert.equal(hit({ ...track, to_max: at(S2_TARGET) - 4 }, 'S2', 'limits', s2), 882);
+    assert.equal(hit({ ...track, to_max: at(S2_TARGET) - 0.4 }, 'S2', 'limits', s2), 882);
     assert.equal(hit({ ...track, to_max: at(S2_TARGET) + 6 }, 'S2', 'limits', s2), null);
 
     // S5 carries the pair one bar drag to the right, so a from_max inside that travel is
@@ -206,6 +207,25 @@ test('#882 matches the drag stage that drives a handle into an off-scale limit',
     assert.equal(hit({ ...cfg, block: true }, 'S1', 'limits', s1), null);
     assert.equal(hit({ ...cfg, disable: true }, 'S1', 'limits', s1), null);
     assert.equal(hit({ ...cfg, from_fixed: true }, 'S1', 'limits', s1), null);
+});
+
+// #907: the register used to model every off-scale limit with nearestOnScale(), which rounds
+// onto min plus whole steps and so widened #882's excuse past the plugin. On the plain step
+// scale the plugin rounds to the decimals of step: a from_min of 2400 on min 0 / step 1000
+// stays 2400, and -38 on min -50 / step 5 stays -38, so neither limit is crossed and #882
+// must not claim the matrix cells either. m061's min 0.5 / step 1 scale is the agreement
+// case: 2.4 really does round down to 2 there, so #882 still covers it.
+test('#907 models the plugin rounding of off-scale limits on the plain scale', () => {
+    for (const id of ['m026', 'm028', 'm038', 'm051', 'm080']) {
+        const entry = configs.find((candidate) => candidate.id === id);
+        // Stand the handle on the limit: offScaleLimits() decides whether #882 claims the
+        // crossing, and the plugin's rounding leaves from_min where it is on all five.
+        const cfg = { ...entry.effective, from: entry.effective.from_min };
+        assert.equal(hit(cfg, 'S0', 'limits'), null, `${id}: from_min ${cfg.from_min} stays on the plugin scale`);
+    }
+
+    const agree = { min: 0.5, max: 10.5, step: 1, from: 1.5, from_min: 2.4 };
+    assert.equal(hit(agree, 'S0', 'limits'), 882, 'min 0.5 / step 1 still rounds from_min 2.4 down to 2');
 });
 
 // An off-scale limit is only crossed when the clamp ROUNDS THE WRONG WAY: from_min 2.4 on the
