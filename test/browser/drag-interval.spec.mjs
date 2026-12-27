@@ -21,10 +21,18 @@ import { open, events, input, LABEL } from './helpers.mjs';
 // frame.
 
 /**
+ * Wait for one animation frame so the active drag's updateScene() loop
+ * processes and draws the preceding pointer event before the next arrives.
+ */
+function waitFrame(page) {
+  return page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => resolve())));
+}
+
+/**
  * Mouse-down on `selector` at `startFraction` of the `.irs-line`'s width,
- * then step `stepPx`-at-a-time for `count` ticks, then mouse-up. Each
- * page.mouse.move is awaited individually (not Playwright's `steps` option)
- * so the browser gets a real chance to process/render each tick separately.
+ * then step `stepPx`-at-a-time for `count` ticks, then mouse-up. Each move
+ * waits for an animation frame so the browser processes and draws every tick
+ * deterministically regardless of load (no fixed timer, no coalescing race).
  */
 async function fineDrag(page, selector, startFraction, stepPx, count) {
   const bar = await page.locator(selector).boundingBox();
@@ -33,37 +41,22 @@ async function fineDrag(page, selector, startFraction, stepPx, count) {
   let x = line.x + line.width * startFraction;
   await page.mouse.move(x, y);
   await page.mouse.down();
+  await waitFrame(page);
   for (let i = 0; i < count; i++) {
     x += stepPx;
     await page.mouse.move(x, y);
+    await waitFrame(page);
   }
   await page.mouse.up();
 }
 
 /**
- * Same as `fineDrag`, but waits a tick between each mouse.move so WebKit
- * (which coalesces closely-spaced synthetic mousemove events more
- * aggressively than Chromium/Firefox, observed here as several 1px moves
- * landing as a single, coarser DOM event) cannot merge moves together --
- * needed only by the two "does the very first tick move too far" checks
- * below, which care about the granularity of the FIRST recorded onChange.
- * The width/split-frame tests don't need this: they only care about the
- * eventual, settled values, not which specific tick first reports them.
+ * Same as `fineDrag` -- kept as a named alias for the two "first tick"
+ * checks below, which previously used a fixed 5ms timeout to avoid WebKit
+ * coalescing. Waiting for an animation frame after each move now provides
+ * deterministic, load-independent tick separation across all engines.
  */
-async function fineDragUncoalesced(page, selector, startFraction, stepPx, count) {
-  const bar = await page.locator(selector).boundingBox();
-  const line = await page.locator('.irs-line').boundingBox();
-  const y = bar.y + bar.height / 2;
-  let x = line.x + line.width * startFraction;
-  await page.mouse.move(x, y);
-  await page.mouse.down();
-  for (let i = 0; i < count; i++) {
-    x += stepPx;
-    await page.mouse.move(x, y);
-    await page.waitForTimeout(5);
-  }
-  await page.mouse.up();
-}
+const fineDragUncoalesced = fineDrag;
 
 /**
  * Same fine-drag loop as `fineDrag`, but also samples a selector's inline
@@ -79,14 +72,17 @@ async function fineDragSamplingLeft(page, selector, startFraction, stepPx, count
   const samples = [];
   await page.mouse.move(x, y);
   await page.mouse.down();
+  await waitFrame(page);
   for (let i = 0; i < count; i++) {
     x += stepPx;
     await page.mouse.move(x, y);
     if (i % sampleEvery === 0) {
+      await waitFrame(page);
       const left = await page.locator(sampleSelector).evaluate((el) => parseFloat(el.style.left));
       samples.push(left);
     }
   }
+  await waitFrame(page);
   await page.mouse.up();
   return samples;
 }
