@@ -27,8 +27,18 @@ import { open, events, input, LABEL } from './helpers.mjs';
 // instead of the coarse `drag()` helper).
 
 /**
+ * Wait for one animation frame so the active drag's updateScene() loop
+ * processes and draws the preceding pointer event before the next arrives.
+ */
+function waitFrame(page) {
+  return page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => resolve())));
+}
+
+/**
  * Mouse-down on `selector` at `startFraction` of the `.irs-line`'s width,
- * then step `stepPx`-at-a-time for `count` ticks, then mouse-up.
+ * then step `stepPx`-at-a-time for `count` ticks, then mouse-up. Each move
+ * waits for an animation frame so event coalescing and frame scheduling under
+ * load cannot skip or reorder intermediate onChange callbacks.
  */
 async function fineDrag(page, selector, startFraction, stepPx, count) {
   const bar = await page.locator(selector).boundingBox();
@@ -37,9 +47,11 @@ async function fineDrag(page, selector, startFraction, stepPx, count) {
   let x = line.x + line.width * startFraction;
   await page.mouse.move(x, y);
   await page.mouse.down();
+  await waitFrame(page);
   for (let i = 0; i < count; i++) {
     x += stepPx;
     await page.mouse.move(x, y);
+    await waitFrame(page);
   }
   await page.mouse.up();
 }
