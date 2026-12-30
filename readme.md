@@ -241,6 +241,19 @@ A function that receives a number and returns the string to show. With `prettify
 
 A string is read as the name of a global function (`window[name]`); a name that does not resolve falls back to the built-in formatting. As with every option, only feed it configuration you control.
 
+To switch from centimetres to inches on an existing slider, pass the new formatter to `update()`. This redraws the value, grid and end labels together and keeps the selected values in centimetres.
+
+```js
+var slider = $("#range").data("ionRangeSlider");
+slider.update({
+    prettify: function (cm) {
+        return (cm / 2.54).toFixed(1) + " in";
+    }
+});
+```
+
+If the formatter stays the same and only the data it reads changes, call `slider.update({})` to refresh the labels. If you set separate `prettify_grid` or `prettify_min_max` functions, update those in the same call.
+
 #### prettify_grid
 
 Formats the grid labels only. When it is not set, the grid labels fall back to `prettify`, and then to the built-in number formatting. It takes a function or a global name exactly like `prettify`, and it does not apply in `values` mode. If it returns nothing (`undefined` or `null`) or throws, that label falls back the same way, to `prettify` and then to the built-in formatting.
