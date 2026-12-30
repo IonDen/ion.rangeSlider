@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { JSDOM } from 'jsdom';
+import { scaleDecimals, scalePoint } from '../browser/lib/scale.mjs';
 
 // #938: max is a value the slider can hold (readme settings table: "max: Maximum value"). On
 // {min: 0, max: 3.3, step: 1} the values are 0, 1, 2, 3 and 3.3, yet in 2.6.1 a slider built on
@@ -951,6 +952,23 @@ const BEFORE_938 = {
   }
 };
 
+// #937 deliberately changes what rounded grid points report, including the
+// steps reached by the arrows. Give the two #938 comparisons the documented
+// values at these positions using the browser suite's independent scale oracle.
+// Keep the frozen 2.6.1 functions above and all off-grid positions unchanged.
+function beforeWithRoundedSteps(proto) {
+  Object.assign(proto, BEFORE_938);
+  proto.convertToValue = function (percent) {
+    const { min, max, step, step_from_min } = this.options;
+    const rounded = min > 0 && !step_from_min && min !== +min.toFixed(scaleDecimals(this.options));
+    if (rounded && percent > 0 && percent < 100 && this.calcWithStep(percent) === percent) {
+      const k = Math.round((max - min) * percent / 100 / step);
+      return Math.min(max, scalePoint(k, this.options));
+    }
+    return BEFORE_938.convertToValue.apply(this, arguments);
+  };
+}
+
 /** Everything a slider reports along the paths below, as text, for a comparison of two pages. */
 function journey(p, config, starts) {
   const { min, max } = config;
@@ -1026,35 +1044,35 @@ function journey(p, config, starts) {
 }
 
 // Nothing moves on a slider that holds max today. Two pages run the same journeys (above): one
-// with the plugin as it is, one with the 2.6.1 functions installed (BEFORE_938). On every
+// with the plugin as it is, one with the 2.6.1 functions plus the #937 grid values. On every
 // setting (a slider, with step_from_min off or on) where the 2.6.1 page holds max, the two must
 // report the same values, percents and callback data at every point of the journey, the left
 // arrow from max included (wherever it goes: see #936). The start values are four step
-// positions as 2.6.1 places them: the first, the middle one and the last two. The pool: six
+// positions as 2.6.1 places them: the first, the middle one and the last two. The pool: seven
 // named sliders, every third slider of the sweep, and the sliders of family() (a negative min
 // with more decimals than the step, the kind the other comparison is about) whose max is off
 // 100 %; no slider twice.
 // Bug caught: the fix made by moving max's position to exactly 100 % instead (convertToPercent()
 // answering 100 for a value equal to max, and calcBaseReal() taking its positions from it): on
 // {min: 0, max: 28.5, step: 1} max then stands at 100 %, not 100.00000000000001 %, and the left
-// arrow from it lands on 27, not 28; all 445 of the 675 settings whose max is off 100 %
+// arrow from it lands on 27, not 28; all 445 of the 677 settings whose max is off 100 %
 // differ. Also caught: the #938 return comparing with a tolerance (`percent > 90`, or within
 // 0.1 % of max's position), which reports max for the step position before it. However small
 // the tolerance, it is wrong:
-// {min: 0.5, max: 13.5, step: 1} is in the named sliders for that. Its max stands at exactly
+// {min: 0.25, max: 13.25, step: 1} is in the named sliders for that. Its max stands at exactly
 // 100 %, and its 13th step position at 99.99999999999999 % reports 13; with
 // `Math.abs(percent - this.convertToPercent(this.options.max)) < 1e-9` that position, and a drag
-// to 98 % of the track, report 13.5.
+// to 98 % of the track, report 13.25.
 test('#938: on sliders that hold max in 2.6.1 every value, percent and callback is the same with the fix (a sweep, against the 2.6.1 functions)', (t) => {
   const now = page(t, '3.7.1');
-  const before = page(t, '3.7.1', (proto) => { Object.assign(proto, BEFORE_938); });
+  const before = page(t, '3.7.1', beforeWithRoundedSteps);
   const differences = [];
   let compared = 0;
   let namedCompared = 0;
   let notHeld = 0;
   let offHundred = 0;
   // Compared first, by name: the two sliders whose left arrow from max is pinned in
-  // key-step-rounded-scale.test.mjs (28 from 28.5; 2 from 3.5), the three with max at exactly
+  // key-step-rounded-scale.test.mjs (28 from 28.5; 2 from 3.5), the four with max at exactly
   // 100 %, and the one with a step position a hair under such a max. Then every third slider of
   // the sweep, then the family.
   const named = [
@@ -1063,7 +1081,8 @@ test('#938: on sliders that hold max in 2.6.1 every value, percent and callback 
     { min: 0, max: 10.5, step: 1 },
     { min: 0, max: 0.7, step: 0.2 },
     { min: 0, max: 1.1, step: 0.5 },
-    { min: 0.5, max: 13.5, step: 1 }
+    { min: 0.5, max: 13.5, step: 1 },
+    { min: 0.25, max: 13.25, step: 1 }
   ];
   // Max off 100 %: the same division the plugin does.
   const offHundredOf = (c) => (c.max - c.min) / ((c.max - c.min) / 100) !== 100;
@@ -1105,7 +1124,7 @@ test('#938: on sliders that hold max in 2.6.1 every value, percent and callback 
     }
   }
   t.diagnostic(`held: ${sliders.length} sliders, ${compared} settings compared, ${offHundred} off 100 %, ${familyCompared} of the family, ${threeDecimals} of those with min -0.395, ${notHeld} not held, ${differences.length} differ`);
-  // Actual counts when written: 418 sliders, so 836 settings: 675 compared (445 of them with max
+  // Actual counts when written: 419 sliders, so 838 settings: 677 compared (445 of them with max
   // off 100 %; 329 of the family, 58 of those with min -0.395) and 161 that 2.6.1 does not hold
   // max on.
   // The floors keep the comparison from going empty.
@@ -1114,7 +1133,7 @@ test('#938: on sliders that hold max in 2.6.1 every value, percent and callback 
   assert.ok(familyCompared >= 320, `only ${familyCompared} compared settings of the family`);
   assert.ok(threeDecimals >= 50, `only ${threeDecimals} compared settings of the family with min -0.395`);
   assert.ok(notHeld >= 150, `only ${notHeld} settings left out because 2.6.1 does not hold max on them`);
-  assert.equal(namedCompared, named.length, 'the six named sliders must hold max in 2.6.1 and be compared');
+  assert.equal(namedCompared, named.length, 'the seven named sliders must hold max in 2.6.1 and be compared');
   assert.deepEqual(differences.slice(0, 3), [], `${differences.length} settings differ`);
 });
 
@@ -1265,7 +1284,7 @@ function nearMax(p, config, standIn, below) {
 
 // The sliders the comparison above leaves out: those 2.6.1 does not hold max on. There the fix
 // must change one thing only, what the position of max reports. Two pages again, the plugin as
-// it is and the 2.6.1 functions (BEFORE_938), and the points of nearMax() on each: wherever
+// it is and the 2.6.1 functions plus the #937 grid values, and the points of nearMax() on each: wherever
 // 2.6.1 has the handle away from the position of max, the value and the percent are 2.6.1's;
 // wherever 2.6.1 has it at the position of max, the percent is the same and the value is max.
 // One more case, in the legs without a limit: a move that took the handle to the position of
@@ -1300,7 +1319,7 @@ function nearMax(p, config, standIn, below) {
 // arrow from 4.1 then skips 4 and gives 3.9 (the key legs of three named sliders differ).
 test('#938: on sliders that do not hold max in 2.6.1 only the position of max reports another value (named sliders, a family and the sweep, against the 2.6.1 functions)', (t) => {
   const now = page(t, '3.7.1');
-  const before = page(t, '3.7.1', (proto) => { Object.assign(proto, BEFORE_938); });
+  const before = page(t, '3.7.1', beforeWithRoundedSteps);
   const differences = [];
   let compared = 0;
   let namedCompared = 0;

@@ -3168,10 +3168,8 @@
             // below rounds to the step's decimals, so with a min at or above
             // zero an integer step lands on whole numbers and the min's
             // fraction is dropped (a negative min is shifted first, see #760
-            // below); it stays byte-identical while step_from_min is off,
-            // which is the default. #881: with the other handle on min or
-            // max, the min_interval clamp is settled by fitEndInterval()
-            // instead.
+            // below). #881: with the other handle on min or max, the
+            // min_interval clamp is settled by fitEndInterval() instead.
             if (this.options.step_from_min) {
                 var step_offset = (this.options.max - this.options.min) / 100 * percent,
                     step_count = Math.round(step_offset / this.options.step),
@@ -3230,14 +3228,25 @@
                 precision,
                 result;
 
-            if (string) {
-                number = +number.toFixed(string);
-            } else {
+            if (!string) {
                 number = number / this.options.step;
                 number = number * this.options.step;
-
-                number = +number.toFixed(0);
             }
+
+            // #937: three steps above 0.5 on a range of 13, the percent
+            // calculation gives 3.4999999999999996. Recover the value from
+            // the step count only at an exact calcWithStep() position:
+            // start values and limits between steps must not snap to one.
+            if (min > 0 && min_decimals > string && percent > 0 && percent < 100) {
+                var p_step = this.convertToPercent(this.options.step, true),
+                    step_index = p_step > 0 ? Math.round(percent / p_step) : 0;
+
+                if (step_index > 0 && percent === this.toFixed(step_index * p_step)) {
+                    number = min + step_index * this.options.step;
+                }
+            }
+
+            number = +number.toFixed(string);
 
             if (abs) {
                 number -= abs;

@@ -216,6 +216,14 @@ test.describe(`interactions (${LABEL})`, () => {
     });
 
     // ---- A click on the track ------------------------------------------------------------
+    // The fourth point is min + 3 steps. Interpolating its percent instead rounds down to 3.
+    test('a click three steps above 0.5 reports 4 (Settings: step, #937)', async ({ page }) => {
+        await open(page, { min: 0.5, max: 13.5, step: 1 });
+        await clickTrackAt(page, 3 / 13);
+        await expect(page.locator('#slider')).toHaveValue('4');
+        await expect(page.locator('.irs-single')).toHaveText('4');
+    });
+
     // readme Settings, onFinish, counts a click on the track as an interaction, and
     // smoke.spec.mjs holds a click on a single slider moving the handle to the clicked value.
     // In double type the readme does not say which handle moves; chooseHandle()'s own JSDoc
