@@ -1,6 +1,6 @@
 // Ion.RangeSlider
-// version 2.6.5 Build: 393
-// © Denis Ineshin, 2026
+// version 2.6.6 Build: 394
+// © Denis Ineshin, 2027
 // https://github.com/IonDen
 //
 // Project page:    http://ionden.com/a/plugins/ion.rangeSlider/en.html
@@ -188,7 +188,7 @@
      * @constructor
      */
     var IonRangeSlider = function (input, options, plugin_count) {
-        this.VERSION = "2.6.5";
+        this.VERSION = "2.6.6";
         this.input = input;
         this.plugin_count = plugin_count;
         this.current_plugin = 0;
