@@ -102,7 +102,7 @@ function dragAcross(t, options) {
   return { values, at };
 }
 
-/** min 0.5, max 13.5, step 1: a scale where float noise makes two grid points report one value. */
+/** #937: converting the third step through its percent used to give 3.4999999999999996. */
 const NOISY = { min: 0.5, max: 13.5, step: 1 };
 
 const strings = (list) => list.map(String);
@@ -220,57 +220,57 @@ test('min 0.5, max 10, step 1: single type walks every value up and back, one pr
   assert.deepEqual(presses(slider, $, $input, LEFT, 10), strings([9, 8, 7, 6, 5, 4, 3, 2, 0.5, 0.5]));
 });
 
-// Float noise can make two neighbouring grid points report the same value: on min 0.5, max 13.5,
-// step 1 the points at 2 and 3 steps both report 3, those at 5 and 6 steps both report 6 and
-// those at 11 and 12 steps both report 12, and no point reports 4 or 8 (a matter of
-// convertToValue(), not of the keyboard). A press from such a value has to start from the point
-// further along its direction, or its one step lands on the other point that reports the same
-// value and moves nothing. The rule is the one the issue states: a press moves to the next or the
-// previous of the values a drag lands on, so the expected walk is that drag scale, read off a drag
-// across the whole track. The setup checks the float premise through the same drag (the 2-step
-// and the 3-step points both report 3), so a change to the rounding fails here instead of
-// silently testing a different scale.
-// One press differs from the drag scale: the point 13 steps up sits at 99.99999999999999 %, a hair
-// under max at 100 %, and reports 13, and the first press down from max lands on 12. This is an
-// older gap, not fixed here; this test pins today's result and is meant to change when that gap
-// is fixed.
-// Bugs caught: gridPercentOf() taking the first point that reports the value instead of the one
-// furthest along the press (`found === null &&` added to its match check), or trying its
-// candidates against the direction of the press (`m = right ? m0 - j : m0 + j`): either way the
-// walk up stops on 3; gridPercentOf() trying only the point p_real rounds to and the next one
-// along the press (`for (j = 0; j <= 1; j++)`): the walk up skips 10 (2, 3, 5, 6, 7, 9, 11, ...),
-// with every press still moving.
-test('min 0.5, max 13.5, step 1: where two grid points report one value, the walk up visits every value a drag lands on (#893)', (t) => {
+// Walk the actual snapped positions, including the last one just below 100 %.
+// A rounded minimum must not cause adjacent steps to report the same number.
+test('each step from 0.5 to 13.5 reports its documented value once (#937)', (t) => {
+  const { slider } = open(t, NOISY);
+  const expected = [0.5, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 13.5];
+  const actual = expected.map((_, k) => slider.convertToValue(slider.calcWithStep(k * slider.coords.p_step)));
+  assert.deepEqual(actual, expected);
+});
+
+test('fractional steps round at grid points and leave positions between steps alone (#937)', (t) => {
+  const { slider } = open(t, { min: 0.05, max: 1.35, step: 0.1 });
+  assert.equal(slider.convertToValue(slider.calcWithStep(3 * slider.coords.p_step)), 0.4);
+
+  const { slider: wide } = open(t, { min: 0.5, max: 26.5, step: 2 });
+  assert.equal(wide.convertToValue(wide.convertToPercent(4)), 4);
+});
+
+test('whole-number scales keep their grid values (#937)', (t) => {
+  for (const min of [0, 3]) {
+    const { slider } = open(t, { min, max: min + 26, step: 2 });
+    for (let k = 0; k <= 13; k++) {
+      assert.equal(slider.convertToValue(slider.calcWithStep(k * slider.coords.p_step)), min + k * 2);
+    }
+  }
+});
+
+test('a drag and both arrows visit every value from 0.5 to 13.5 (#893, #937)', (t) => {
   const { values: scale, at } = dragAcross(t, NOISY);
-  assert.deepEqual([at[pixelOf(200 / 13)], at[pixelOf(300 / 13)]], ['3', '3'], 'setup: a drag to the 2-step point and one to the 3-step point both land on 3');
-  assert.deepEqual(scale.slice(-2), ['13', '13.5'], 'setup: the drag lands on 13 just before max');
+  assert.deepEqual([at[pixelOf(200 / 13)], at[pixelOf(300 / 13)]], ['3', '4']);
+  assert.deepEqual(scale, strings([0.5, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 13.5]));
 
   const { $, $input, slider } = open(t, Object.assign({}, NOISY, { from: 0.5 }));
   slider.$cache.line.trigger('focus');
 
-  assert.deepEqual(presses(slider, $, $input, RIGHT, 14), scale.slice(1).concat(['13.5', '13.5', '13.5']));
-  // From max the first press skips 13 (see above).
-  const down = scale.slice(0, -1).reverse().filter((v) => v !== '13');
-  assert.deepEqual(presses(slider, $, $input, LEFT, 14), down.concat(['0.5', '0.5', '0.5', '0.5']));
+  assert.deepEqual(presses(slider, $, $input, RIGHT, 14), scale.slice(1).concat(['13.5']));
+  assert.deepEqual(presses(slider, $, $input, LEFT, 14), scale.slice(0, -1).reverse().concat(['0.5']));
 });
 
-// validate() keeps a start value that no point reports: on the same scale a drag never lands on
-// 4, yet a slider built on from: 4 shows 4. With no point to start from, the press takes one step
-// from 4's own position, which lands on the neighbouring values of the drag scale: 5 to the right,
-// 3 to the left. Bug caught: gridPercentOf() without its check for a value no point reports
-// (`found === null || ` deleted from its final check): the press starts from the bottom of the
-// track instead, and the right arrow lands on 2.
-test('min 0.5, max 13.5, step 1: from 4, a value no point reports, the arrows give 5 and 3 (#893)', (t) => {
-  const { values: scale } = dragAcross(t, NOISY);
+// An odd-number scale still exercises a start value no point reports (#893).
+test('min 1, step 2: from 4, a value no point reports, the arrows give 7 and 3 (#893)', (t) => {
+  const options = { min: 1, max: 21, step: 2 };
+  const { values: scale } = dragAcross(t, options);
   assert.ok(!scale.includes('4'), `setup: no drag lands on 4: ${scale.join(', ')}`);
 
-  const right = open(t, Object.assign({}, NOISY, { from: 4 }));
+  const right = open(t, Object.assign({}, options, { from: 4 }));
   assert.equal(right.$input.val(), '4', 'setup: the slider is built on 4');
   right.slider.$cache.line.trigger('focus');
   press(right.slider, right.$, RIGHT);
-  assert.equal(right.$input.val(), '5');
+  assert.equal(right.$input.val(), '7');
 
-  const left = open(t, Object.assign({}, NOISY, { from: 4 }));
+  const left = open(t, Object.assign({}, options, { from: 4 }));
   left.slider.$cache.line.trigger('focus');
   press(left.slider, left.$, LEFT);
   assert.equal(left.$input.val(), '3');
@@ -308,29 +308,21 @@ test('min 0.5, step 1, drag_interval: after a track click each press moves the i
   assert.deepEqual(presses(slider, $, $input, LEFT, 4), ['6;8', '5;7', '4;6', '3;5']);
 });
 
-// The same interval key path on a pair that reports one value, on the scale where two points
-// report 3 (see above): a pair on 3;3 and a track click at 3 that leaves it there. The middle of
-// the pair has to start from the point further along the press, or its step lands on the other
-// point that reports 3 and the pair stays. Each arrow moves the pair to the next value of the
-// drag scale: 5;5 to the right, 2;2 to the left. Bug caught: gridPercentOf() trying its
-// candidates against the direction of the press (`m = right ? m0 - j : m0 + j`): the press stays
-// on 3;3.
-test('min 0.5, max 13.5, step 1, drag_interval: a pair on 3;3 moves on the first press after a track click (#893)', (t) => {
-  const options = Object.assign({}, NOISY, { type: 'double', from: 3, to: 3, drag_interval: true });
+// The two points that report 0.1 must not swallow the first key press.
+test('drag_interval: a pair on 0.1;0.1 moves on the first press after a track click (#893)', (t) => {
+  const duplicate = { min: -0.15, max: 1.15, step: 0.1 };
+  const options = Object.assign({}, duplicate, { type: 'double', from: 0.1, to: 0.1, drag_interval: true });
+  const { at } = dragAcross(t, duplicate);
+  assert.deepEqual([at[pixelOf(200 / 13)], at[pixelOf(300 / 13)]], ['0.1', '0.1']);
 
-  const right = open(t, options);
-  right.slider.$cache.line.trigger(right.$.Event('mousedown', { pageX: pixelOf(250 / 13) }));
-  right.slider.drawHandles();
-  assert.equal(right.$input.val(), '3;3', 'setup: the click at 3 leaves the pair on 3;3');
-  press(right.slider, right.$, RIGHT);
-  assert.equal(right.$input.val(), '5;5');
-
-  const left = open(t, options);
-  left.slider.$cache.line.trigger(left.$.Event('mousedown', { pageX: pixelOf(250 / 13) }));
-  left.slider.drawHandles();
-  assert.equal(left.$input.val(), '3;3', 'setup: the click at 3 leaves the pair on 3;3');
-  press(left.slider, left.$, LEFT);
-  assert.equal(left.$input.val(), '2;2');
+  for (const [key, expected] of [[RIGHT, '0.3;0.3'], [LEFT, '0;0']]) {
+    const { $, $input, slider } = open(t, options);
+    slider.$cache.line.trigger($.Event('mousedown', { pageX: pixelOf(250 / 13) }));
+    slider.drawHandles();
+    assert.equal($input.val(), '0.1;0.1');
+    press(slider, $, key);
+    assert.equal($input.val(), expected);
+  }
 });
 
 // ---- unchanged: the drag, the values on the grid, the end of the track -------------------------
