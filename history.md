@@ -4,6 +4,12 @@
 
 # Update History
 
+### Version 2.6.6. January 01, 2027
+* `min` and `max` given as an array with one number, for example `data-min="[50]"`, which jQuery reads as an array, now work as that number, the same as `data-min="50"`. The array used to stay an array and gave wrong values. With `data-min="[50]" data-max="[150]" data-from="60"` the slider ended up with a `max` of 50 and a value of 50, and with `min: [50], max: 100, from: 60` the value was 100; both now give 60. With `min: 0, max: [250]` and the handle on 250, an `update()` that did not set `from` moved the handle to 0, and it now stays on 250. With `step_from_min` and a `from` above `min`, an array in `min` stopped the slider with an error
+* With arrays in `min` and `max`, the callbacks now get both as numbers. An array with two or more entries, such as `[10, 20]`, now gives `NaN`, as the string "abc" does
+* A slider with the same number in both arrays, such as `min: [5], max: [5]`, now fires `onFinish` after a press, as `min: 5, max: 5` does
+* Issues: #995
+
 ### Version 2.6.5. December 25, 2026
 * `update()` called from a jQuery `change` or `input` listener on the input no longer loops. With a listener that calls `update({})`, a click, a drag, an arrow key press or the page's own `update({from: 70})` used to report the same value again and again, until the browser stopped it with "Maximum call stack size exceeded". `onChange` and `onFinish` never fired for that click, drag or key press. The listener now hears each new value once, and both callbacks fire. As with `update()` called from `onChange`, each call rebuilds the slider, so a drag still ends at its first movement and the track loses focus. Two sliders that update each other from such listeners looped in the same way and now settle on one value
 * `onChange` no longer fires after the page's own `update()` or `reset()` when a `change` or `input` listener answers that change with one `update()` of its own
