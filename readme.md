@@ -343,6 +343,13 @@ slider.destroy();
 * [Values array + prettify](https://jsfiddle.net/IonDen/p9gu71sL/)
 
 
+## Security
+
+The slider writes label text and class names into the page as HTML. This includes options such as `prefix`, `postfix`, `values` and `extra_classes`, and what a `prettify` function returns. Escape the text first if it comes from a source you do not control. The [security policy](https://github.com/IonDen/ion.rangeSlider/security/policy) lists every such option and explains how to escape text that goes into a `data-*` attribute.
+
+To report a vulnerability, please use the private form described there and not a public issue.
+
+
 ## [Update history](history.md)
 
 ***
